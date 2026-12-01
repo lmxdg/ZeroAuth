@@ -275,6 +275,17 @@ if (is_post()) {
         redirect('settings.php#site');
     }
 
+    if ($action === 'avatar_save') {
+        $maxKb = (int)($_POST['avatar_max_kb'] ?? 2048);
+        $maxKb = max(64, min(3072, $maxKb));
+        set_cfg('avatar_enabled', isset($_POST['avatar_enabled']) ? '1' : '0', '用户自定义头像开关 1开启 0关闭（用户中心）');
+        set_cfg('avatar_agent_enabled', isset($_POST['avatar_agent_enabled']) ? '1' : '0', '代理商自定义头像开关 1开启 0关闭（代理商中心）');
+        set_cfg('avatar_max_kb', (string)$maxKb, '自定义头像单文件体积上限（KB）');
+        audit('config', 'avatar_save', 1, (int)$admin['id'], '保存头像配置（用户端：' . (isset($_POST['avatar_enabled']) ? '开' : '关') . '，代理端：' . (isset($_POST['avatar_agent_enabled']) ? '开' : '关') . '，上限 ' . $maxKb . 'KB）');
+        flash_set('ok', '头像设置已保存。');
+        redirect('settings.php#avatar');
+    }
+
     if ($action === 'rebate') {
         $rate = round((float)($_POST['invite_rebate_rate'] ?? 0), 2);
         if ($rate < 0 || $rate > 100) {
@@ -444,6 +455,7 @@ if ($error !== ''): ?>
     <a class="settings-tab" data-tab="sms" href="#sms">短信设置</a>
     <a class="settings-tab" data-tab="rebate" href="#rebate">邀请返利</a>
     <a class="settings-tab" data-tab="ai" href="#ai">AI 客服</a>
+    <a class="settings-tab" data-tab="avatar" href="#avatar">用户头像</a>
     <a class="settings-tab" data-tab="site" href="#site">站点信息</a>
     <a class="settings-tab" data-tab="mail" href="#mail">邮件通知</a>
     <a class="settings-tab" data-tab="rules" href="#rules">通知规则</a>
@@ -998,6 +1010,42 @@ $_siteLogoSet = cfg('site_logo', '') !== '';
     </div>
 </section>
 <form id="siteClearForm" method="post" action="" hidden><?php echo csrf_field(); ?><input type="hidden" name="action" value="site_clear_asset"></form>
+
+<section class="card settings-panel" id="panel-avatar">
+    <h2 class="card-title">用户头像</h2>
+    <p class="card-desc">控制用户中心 / 代理商中心是否允许上传自定义头像。开启后账号可在「个人设置」上传 JPG / PNG / GIF / WEBP 图片，未上传时自动回退为 QQ 头像或系统默认头像。</p>
+    <form method="post" class="form">
+        <?php echo csrf_field(); ?>
+        <input type="hidden" name="action" value="avatar_save">
+        <div class="form-item">
+            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="checkbox" name="avatar_enabled" value="1" <?php echo cfg('avatar_enabled', '1') === '1' ? 'checked' : ''; ?>>
+                <span>允许用户中心上传自定义头像</span>
+            </label>
+            <p class="form-hint">关闭后用户中心「个人设置」不再显示头像上传入口，已有头像仍会正常展示。</p>
+        </div>
+        <div class="form-item">
+            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="checkbox" name="avatar_agent_enabled" value="1" <?php echo cfg('avatar_agent_enabled', '1') === '1' ? 'checked' : ''; ?>>
+                <span>允许代理商中心上传自定义头像</span>
+            </label>
+            <p class="form-hint">代理商中心与用户中心头像相互独立，可分别控制。</p>
+        </div>
+        <div class="form-item">
+            <label class="form-label">单张头像体积上限</label>
+            <div class="input-unit" style="max-width:240px">
+                <input class="form-input" type="number" name="avatar_max_kb" min="64" max="3072" value="<?php echo e(cfg('avatar_max_kb', '2048')); ?>" required>
+                <span class="unit">KB</span>
+            </div>
+            <p class="form-hint">建议 512 ~ 2048 KB。头像文件保存在 <code>uploads/avatar/</code>，该目录默认禁止执行脚本。</p>
+        </div>
+        <div class="alert alert-warn" style="margin-bottom:14px">
+            <img src="../assets/svg/warn-circle.svg" alt="">
+            <span>头像上传会校验真实图片类型与尺寸（不小于 64×64），文件名随机生成；建议同时为 <code>uploads/</code> 目录配置 CDN 缓存或独立域名，减轻主站压力。</span>
+        </div>
+        <button class="btn-primary" type="submit">保存头像设置</button>
+    </form>
+</section>
 
 <section class="card settings-panel" id="panel-mail">
     <h2 class="card-title">邮件通知</h2>

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // 增量字段补齐（版本化）：新增 / 修改字段后请递增版本号，确保已安装站点会重新执行一次
-const SCHEMA_COLUMNS_VERSION = 'v25';
+const SCHEMA_COLUMNS_VERSION = 'v26';
 
 function schema_upgrade_columns(): void
 {
@@ -39,9 +39,11 @@ function schema_upgrade_columns(): void
             'invite_code'  => "char(10) NOT NULL DEFAULT '' COMMENT '代理商邀请码（名下用户绑定时填写）'",
             'level_id'     => "int unsigned NOT NULL DEFAULT 0 COMMENT '所属等级（0=默认）'",
             'gift_balance' => "decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '累计等级赠送余额'",
+            'avatar'       => "varchar(255) NOT NULL DEFAULT '' COMMENT '自定义头像相对路径'",
         ],
         'user' => [
             'last_login_ip' => "varchar(45) NOT NULL DEFAULT '' COMMENT '最后登录IP'",
+            'avatar'        => "varchar(255) NOT NULL DEFAULT '' COMMENT '自定义头像相对路径'",
         ],
         'ticket' => [
             'ticket_no'   => "varchar(24) NOT NULL DEFAULT '' COMMENT '对外工单编号'",
@@ -199,6 +201,42 @@ function schema_upgrade_bug(): void
     }
 }
 
+/**
+ * WAF 防护日志表（V2.2.5 新增）
+ * 独立锁文件，已安装站点首次访问时自动建表，不影响其他业务表
+ */
+function schema_upgrade_waf(): void
+{
+    $lock = RUNTIME_PATH . '/.schema_waf.lock';
+    if (is_file($lock)) {
+        return;
+    }
+    try {
+        db()->exec("CREATE TABLE IF NOT EXISTS `waf_log` (
+            `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '自增ID',
+            `ip` varchar(45) NOT NULL DEFAULT '' COMMENT '来源IP',
+            `method` varchar(10) NOT NULL DEFAULT 'GET' COMMENT '请求方法',
+            `uri` varchar(512) NOT NULL DEFAULT '' COMMENT '请求地址',
+            `rule_id` varchar(32) NOT NULL DEFAULT '' COMMENT '命中规则标识',
+            `rule_name` varchar(64) NOT NULL DEFAULT '' COMMENT '命中规则名称',
+            `rule_group` varchar(16) NOT NULL DEFAULT '' COMMENT '规则分组 sqli/xss/lfi/rce/scanner/probe/upload/cc',
+            `target` varchar(16) NOT NULL DEFAULT '' COMMENT '命中位置 param/uri/header/file/ip',
+            `field` varchar(64) NOT NULL DEFAULT '' COMMENT '命中参数名',
+            `payload` varchar(512) NOT NULL DEFAULT '' COMMENT '命中内容片段（截断保存）',
+            `user_agent` varchar(255) NOT NULL DEFAULT '' COMMENT 'User-Agent',
+            `action` varchar(10) NOT NULL DEFAULT 'block' COMMENT '处置动作 block拦截 log记录',
+            `created_at` int unsigned NOT NULL DEFAULT 0 COMMENT '命中时间',
+            PRIMARY KEY (`id`),
+            KEY `idx_created` (`created_at`),
+            KEY `idx_ip` (`ip`),
+            KEY `idx_rule` (`rule_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='WAF防护日志表'");
+        @file_put_contents($lock, (string)time());
+    } catch (Throwable $ex) {
+        @file_put_contents(RUNTIME_PATH . '/schema_upgrade.log', date('Y-m-d H:i:s') . ' waf_log: ' . $ex->getMessage() . PHP_EOL, FILE_APPEND);
+    }
+}
+
 function schema_upgrade_boot(): void
 {
     static $done = false;
@@ -213,6 +251,7 @@ function schema_upgrade_boot(): void
     schema_upgrade_notice();
     schema_upgrade_ticket_attachment();
     schema_upgrade_bug();
+    schema_upgrade_waf();
 
     $lock = RUNTIME_PATH . '/.schema_v20.lock';
 

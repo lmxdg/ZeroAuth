@@ -306,6 +306,7 @@ $updateNew = $updateOk && version_compare((string)($updateInfo['version'] ?? '')
                     <?php endif; ?>
                     <?php if ($updateNew): ?>
                         <br><b style="color:#D25F00">远程版本高于本地，建议尽快更新！</b>
+                        <br><span style="color:var(--text-third,#86909C)">更新时可选择 GitHub 直连 / ghfast.top / gh-proxy.com 三种下载源。</span>
                         <?php if (($updateInfo['name'] ?? '') !== ''): ?>
                             <br>Release：<?php echo e($updateInfo['name']); ?>
                         <?php endif; ?>

@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS `agent` (
   `invite_code` char(10) NOT NULL DEFAULT '' COMMENT '代理商邀请码（名下用户注册绑定时填写，唯一性由业务层查重保证）',
   `level_id` int unsigned NOT NULL DEFAULT 0 COMMENT '所属代理商等级ID（0=默认等级）',
   `gift_balance` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '累计等级赠送余额',
+  `avatar` varchar(255) NOT NULL DEFAULT '' COMMENT '自定义头像相对路径（uploads/avatar/xxx.jpg，空=使用默认头像）',
   `status` tinyint unsigned NOT NULL DEFAULT 1 COMMENT '状态 1正常 2禁用',
   `login_fail` int unsigned NOT NULL DEFAULT 0 COMMENT '连续登录失败次数',
   `lock_time` int unsigned NOT NULL DEFAULT 0 COMMENT '锁定截止时间',
@@ -74,6 +75,7 @@ CREATE TABLE IF NOT EXISTS `user` (
   `id_card` varchar(128) NOT NULL DEFAULT '' COMMENT '身份证号（加密存储）',
   `status` tinyint unsigned NOT NULL DEFAULT 1 COMMENT '状态 1正常 2禁用',
   `agent_id` int unsigned NOT NULL DEFAULT 0 COMMENT '所属代理商ID（0平台直营）',
+  `avatar` varchar(255) NOT NULL DEFAULT '' COMMENT '自定义头像相对路径（uploads/avatar/xxx.jpg，空=使用默认头像）',
   `reg_ip` varchar(45) NOT NULL DEFAULT '' COMMENT '注册IP',
   `last_login_ip` varchar(45) NOT NULL DEFAULT '' COMMENT '最后登录IP',
   `last_login_time` int unsigned NOT NULL DEFAULT 0 COMMENT '最后登录时间',
@@ -533,3 +535,24 @@ CREATE TABLE IF NOT EXISTS `bug_reply` (
   PRIMARY KEY (`id`),
   KEY `post` (`post_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bug 广场-回复';
+
+-- 34. WAF 防护日志表（内置 WAF 命中记录，支持按规则/时间/IP 检索与自动封禁统计）
+CREATE TABLE IF NOT EXISTS `waf_log` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '自增ID',
+  `ip` varchar(45) NOT NULL DEFAULT '' COMMENT '来源IP',
+  `method` varchar(10) NOT NULL DEFAULT 'GET' COMMENT '请求方法',
+  `uri` varchar(512) NOT NULL DEFAULT '' COMMENT '请求地址',
+  `rule_id` varchar(32) NOT NULL DEFAULT '' COMMENT '命中规则标识',
+  `rule_name` varchar(64) NOT NULL DEFAULT '' COMMENT '命中规则名称',
+  `rule_group` varchar(16) NOT NULL DEFAULT '' COMMENT '规则分组 sqli/xss/lfi/rce/scanner/probe/upload/cc',
+  `target` varchar(16) NOT NULL DEFAULT '' COMMENT '命中位置 param/uri/header/file/ip',
+  `field` varchar(64) NOT NULL DEFAULT '' COMMENT '命中参数名',
+  `payload` varchar(512) NOT NULL DEFAULT '' COMMENT '命中内容片段（截断保存）',
+  `user_agent` varchar(255) NOT NULL DEFAULT '' COMMENT 'User-Agent',
+  `action` varchar(10) NOT NULL DEFAULT 'block' COMMENT '处置动作 block拦截 log记录',
+  `created_at` int unsigned NOT NULL DEFAULT 0 COMMENT '命中时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_created` (`created_at`),
+  KEY `idx_ip` (`ip`),
+  KEY `idx_rule` (`rule_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='WAF防护日志表';

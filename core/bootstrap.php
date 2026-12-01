@@ -8,8 +8,8 @@ define('ROOT_PATH', dirname(__DIR__));
 define('RUNTIME_PATH', ROOT_PATH . '/runtime');
 define('PRODUCT_NAME', 'ZeroAuth');
 define('PRODUCT_FULLNAME', 'ZeroAuth 云鉴权 软件授权 & 域名授权管理系统');
-define('PRODUCT_VERSION', '2.2.4');
-define('SYS_VERSION', '2.1.1');
+define('PRODUCT_VERSION', '2.2.5');
+define('SYS_VERSION', '2.1.2');
 define('PRODUCT_AUTHOR_ORIGINAL', 'APE开发项目组-玄猿工坊');
 define('PRODUCT_AUTHOR_DEV', 'MEMZ-LMXDG');
 define('PRODUCT_GITHUB', 'https://github.com/lmxdg/zeroauth');
@@ -173,32 +173,38 @@ function base_url(): string
     return $scheme . '://' . $host . rtrim($basePath, '/') . '/';
 }
 
-function account_avatar_urls(array $acc): array
+/**
+ * 当前页面到站点根目录的相对前缀（用于拼接 uploads/、assets/ 等静态资源）
+ * 例：/admin/profile.php → "../"，/index.php → ""
+ */
+function asset_prefix(): string
 {
-    $qq = preg_replace('/\D/', '', (string)($acc['qq'] ?? ''));
-    if ($qq === '') {
-        $prefix = explode('@', (string)($acc['email'] ?? ''))[0];
-        if (preg_match('/^\d{5,12}$/', $prefix)) {
-            $qq = $prefix;
-        }
+    static $prefix = null;
+    if ($prefix !== null) {
+        return $prefix;
     }
-    if ($qq === '') {
-        return [];
+    $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '/'));
+    $dir = rtrim(str_replace('\\', '/', dirname($script)), '/');
+    $basePath = (string)(parse_url(base_url(), PHP_URL_PATH) ?? '/');
+    $basePath = rtrim('/' . trim($basePath, '/'), '/');
+    if ($basePath !== '' && $basePath !== '/' && str_starts_with($dir, $basePath)) {
+        $dir = substr($dir, strlen($basePath));
     }
-    return [
-        'https://q1.qlogo.cn/g?b=qq&nk=' . $qq . '&s=100',
-        'https://q2.qlogo.cn/g?b=qq&nk=' . $qq . '&s=100',
-    ];
+    $segments = array_values(array_filter(explode('/', trim($dir, '/')), static fn ($s) => $s !== ''));
+    return $prefix = str_repeat('../', count($segments));
 }
+
+require_once ROOT_PATH . '/core/Avatar.php';
 
 function avatar_img(array $acc, string $class, string $alt = ''): string
 {
     $urls = account_avatar_urls($acc);
-    if (!$urls) {
-        return '<img class="' . e($class) . '" src="../assets/svg/mrtx.svg" alt="' . e($alt) . '">';
+    $default = asset_prefix() . 'assets/svg/mrtx.svg';
+    if ($urls === []) {
+        return '<img class="' . e($class) . '" src="' . e($default) . '" alt="' . e($alt) . '">';
     }
     $first = array_shift($urls);
-    $urls[] = '../assets/svg/mrtx.svg';
+    $urls[] = $default;
     return '<img class="' . e($class) . '" src="' . e($first) . '" data-fallback="' . e(json_encode($urls)) . '" alt="' . e($alt) . '" referrerpolicy="no-referrer">';
 }
 
@@ -241,61 +247,43 @@ function render_not_installed_page(): void
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>系统尚未安装 - <?php echo e(PRODUCT_NAME); ?></title>
+<title>系统尚未安装 · <?php echo e(PRODUCT_NAME); ?></title>
 <link rel="stylesheet" href="<?php echo e($base . 'assets/install.css'); ?>">
 </head>
 <body class="install-standalone">
-<div class="install-ambient" aria-hidden="true"><span></span><span></span><span></span></div>
-<div class="install-page not-installed-page">
-    <header class="install-header">
-        <img class="brand-logo" src="<?php echo e($base . 'assets/img/logo.png'); ?>" alt="logo">
-        <div class="brand-text">
-            <h1><?php echo e(PRODUCT_FULLNAME); ?></h1>
-            <p>安装引导 · V<?php echo e(PRODUCT_VERSION); ?></p>
-        </div>
-        <span class="install-badge">待安装</span>
-    </header>
-
-    <main class="notinstalled-card">
-        <section class="notinstalled-main">
-            <span class="status-pill"><i></i>系统尚未初始化</span>
-            <h2>完成安装后即可开始使用</h2>
-            <p class="notinstalled-desc">当前目录缺少 <code>config.php</code>，系统还没有完成初始化。运行安装向导将自动创建数据表、管理员账号与安全配置。</p>
-            <ol class="install-steps">
+<div class="inst-bg" aria-hidden="true"><i class="bg-a"></i><i class="bg-b"></i><i class="bg-grid"></i></div>
+<div class="inst-welcome">
+    <div class="inst-welcome-card">
+        <div class="inst-welcome-main">
+            <span class="inst-welcome-pill"><i></i>系统尚未初始化</span>
+            <h1>完成安装后即可开始使用</h1>
+            <p class="inst-welcome-desc">当前目录缺少 <code>config.php</code>，系统还没有完成初始化。运行安装向导将自动创建数据表、管理员账号与安全配置，约需 1 分钟。</p>
+            <ol class="inst-welcome-steps">
                 <li>
-                    <span class="step-index">01</span>
-                    <div><b>环境检测</b><span>检查 PHP、MySQL、扩展与目录权限</span></div>
+                    <span class="no">01</span>
+                    <div><b>环境检测</b><span>检查 PHP 8.2 ~ 8.6、MySQL、扩展与目录权限</span></div>
                 </li>
                 <li>
-                    <span class="step-index">02</span>
+                    <span class="no">02</span>
                     <div><b>数据库与管理员</b><span>填写数据库信息，设置管理员账号与后台目录</span></div>
                 </li>
                 <li>
-                    <span class="step-index">03</span>
+                    <span class="no">03</span>
                     <div><b>自动生成配置</b><span>写入 config.php 与 install.lock，安装完成后自动锁定</span></div>
                 </li>
             </ol>
-            <div class="notinstalled-actions">
-                <a class="btn-primary" href="<?php echo e($base . 'install/'); ?>">开始安装</a>
-                <a class="btn-plain" href="<?php echo e($base . 'install/'); ?>">查看环境要求</a>
+            <div class="inst-welcome-actions">
+                <a class="inst-btn is-primary" href="<?php echo e($base . 'install/'); ?>">开始安装</a>
+                <a class="inst-btn is-ghost" href="<?php echo e($base . 'install/'); ?>">查看环境要求</a>
             </div>
-            <p class="notinstalled-note">安装过程约需 1 分钟，请提前准备好 MySQL 数据库信息。</p>
-        </section>
-
-        <aside class="notinstalled-visual" aria-hidden="true">
-            <div class="visual-ring visual-ring-a"></div>
-            <div class="visual-ring visual-ring-b"></div>
-            <div class="visual-logo-wrap"><img src="<?php echo e($base . 'assets/img/logo.png'); ?>" alt=""></div>
-            <div class="visual-title">ZeroAuth 云鉴权</div>
-            <div class="visual-sub">软件授权 · 域名授权 · 安全验证</div>
-            <div class="visual-tags"><span>V<?php echo e(PRODUCT_VERSION); ?></span><span>PHP 8.x</span><span>MySQL 5.6+</span></div>
+        </div>
+        <aside class="inst-welcome-side">
+            <img class="inst-welcome-logo" src="<?php echo e($base . 'assets/img/logo.png'); ?>" alt="">
+            <h2>ZeroAuth 云鉴权</h2>
+            <p>软件授权 · 域名授权 · 设备校验<br>原生 PHP · 零框架依赖 · 内置 WAF 防护</p>
+            <div class="inst-welcome-tags"><span>V<?php echo e(PRODUCT_VERSION); ?></span><span>PHP 8.2 ~ 8.6</span><span>MySQL 5.6+</span></div>
         </aside>
-    </main>
-
-    <footer class="install-footer">
-        <p>© <?php echo date('Y'); ?> <?php echo e(PRODUCT_AUTHOR_ORIGINAL); ?> · 二次开发：<?php echo e(PRODUCT_AUTHOR_DEV); ?> · 二开请保留版权 · 官方 QQ 群 <?php echo e(PRODUCT_QQ_GROUP); ?></p>
-        <p>开源地址：<a href="<?php echo e(PRODUCT_GITHUB); ?>" target="_blank" rel="noopener noreferrer" style="color:#0052D9"><?php echo e(PRODUCT_GITHUB); ?></a></p>
-    </footer>
+    </div>
 </div>
 </body>
 </html>
@@ -511,7 +499,7 @@ function current_agent(): ?array
     }
     static $agent = false;
     if ($agent === false) {
-        $stmt = db()->prepare('SELECT `id`,`username`,`email`,`balance`,`discount`,`level_id`,`gift_balance`,`status` FROM `agent` WHERE `id`=?');
+        $stmt = db()->prepare('SELECT `id`,`username`,`email`,`balance`,`discount`,`level_id`,`gift_balance`,`status`,`avatar` FROM `agent` WHERE `id`=?');
         $stmt->execute([(int)$_SESSION['agent_id']]);
         $agent = $stmt->fetch() ?: null;
     }
@@ -534,7 +522,7 @@ function current_user(): ?array
     }
     static $user = false;
     if ($user === false) {
-        $stmt = db()->prepare('SELECT `id`,`username`,`email`,`phone`,`balance`,`real_status`,`real_name`,`status`,`agent_id` FROM `user` WHERE `id`=?');
+        $stmt = db()->prepare('SELECT `id`,`username`,`email`,`phone`,`balance`,`real_status`,`real_name`,`status`,`agent_id`,`avatar` FROM `user` WHERE `id`=?');
         $stmt->execute([(int)$_SESSION['user_id']]);
         $user = $stmt->fetch() ?: null;
     }
@@ -851,6 +839,10 @@ require_once ROOT_PATH . '/core/SdkTemplates.php';
 require_once ROOT_PATH . '/core/RemoteNotice.php';
 require_once ROOT_PATH . '/core/Ruin.php';
 require_once ROOT_PATH . '/core/UpdateCheck.php';
+require_once ROOT_PATH . '/core/Waf.php';
+
+// 内置 WAF：在业务逻辑执行前完成特征检测（命中即拦截 / 观察模式仅记录）
+waf_boot();
 
 // 定时跑路惰性触发：任意请求进入时检查是否到达设定时间（内部自校验，异常静默跳过）
 ruin_tick();

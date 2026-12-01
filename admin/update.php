@@ -414,7 +414,8 @@ if (in_array($ajaxAction, ['prepare', 'chunk', 'apply'], true)) {
         if (!version_compare($latest, (string)PRODUCT_VERSION, '>')) {
             upd_json(['ok' => false, 'msg' => '当前已是最新版本 V' . PRODUCT_VERSION . '，无需更新。']);
         }
-        $src = update_zip_source($info);
+        $mirror = update_mirror_normalize((string)($_POST['mirror'] ?? 'github'));
+        $src = update_zip_source($info, $mirror);
         if ((string)$src['url'] === '') {
             upd_json(['ok' => false, 'msg' => '该 Release 未提供 zip 安装包，且无法回退为源码包。']);
         }
@@ -443,12 +444,23 @@ if (in_array($ajaxAction, ['prepare', 'chunk', 'apply'], true)) {
         update_state_write([
             'version' => $latest,
             'url'     => (string)$src['url'],
+            'raw'     => (string)($src['raw'] ?? ''),
+            'mirror'  => $mirror,
             'name'    => $name,
             'total'   => $total,
             'offset'  => 0,
             'started' => time(),
         ]);
-        upd_json(['ok' => true, 'version' => $latest, 'name' => $name, 'total' => $total, 'from' => (string)$src['from']]);
+        $mirrorName = (string)(update_mirror_list()[$mirror]['name'] ?? $mirror);
+        upd_json([
+            'ok'      => true,
+            'version' => $latest,
+            'name'    => $name,
+            'total'   => $total,
+            'from'    => (string)$src['from'],
+            'mirror'  => $mirror,
+            'mirror_name' => $mirrorName,
+        ]);
     }
 
     if ($ajaxAction === 'chunk') {
@@ -586,6 +598,8 @@ if (in_array($ajaxAction, ['prepare', 'chunk', 'apply'], true)) {
 
     $log[] = '文件替换完成：更新 ' . $copied . ' 个文件' . ($skipped > 0 ? '，保护/跳过 ' . $skipped . ' 项' : '') . '。';
     $log[] = '已自动清理安装包与临时文件。';
+    $mirrorUsed = (string)($state['mirror'] ?? 'github');
+    $log[] = '本次下载源：' . (string)(update_mirror_list()[$mirrorUsed]['name'] ?? $mirrorUsed);
     audit('system', 'online_update', 1, (int)$admin['id'], '一键在线更新：V' . PRODUCT_VERSION . ' → V' . ($state['version'] ?? '?') . '，更新 ' . $copied . ' 个文件');
     upd_json(['ok' => true, 'copied' => $copied, 'skipped' => $skipped, 'log' => $log, 'version' => (string)($state['version'] ?? '')]);
 }
@@ -601,7 +615,17 @@ try {
 }
 $updateOk = !empty($info['ok']);
 $updateNew = $updateOk && version_compare((string)($info['version'] ?? ''), (string)PRODUCT_VERSION, '>');
-$zipSrc = $updateOk ? update_zip_source($info) : ['url' => '', 'name' => '', 'size' => 0, 'from' => ''];
+$defaultMirror = update_mirror_normalize((string)(is_post() ? ($_POST['mirror'] ?? 'github') : cfg('update_mirror', 'github')));
+$zipSrc = $updateOk ? update_zip_source($info, $defaultMirror) : ['url' => '', 'raw' => '', 'name' => '', 'size' => 0, 'from' => '', 'mirror' => $defaultMirror];
+
+if (is_post() && (string)($_POST['action'] ?? '') === 'save_mirror') {
+    csrf_check();
+    $mirrorPick = update_mirror_normalize((string)($_POST['update_mirror'] ?? 'github'));
+    set_cfg('update_mirror', $mirrorPick, '在线更新默认下载源 github=直连 ghfast=ghfast.top加速 ghproxy=gh-proxy.com加速');
+    audit('system', 'update_mirror_set', 1, (int)$admin['id'], '默认下载源设置为：' . $mirrorPick);
+    flash_set('ok', '默认下载源已保存。');
+    redirect('update.php');
+}
 
 if (is_post() && (string)($_POST['action'] ?? '') === 'start_update') {
     csrf_check();
@@ -620,7 +644,7 @@ if (is_post() && (string)($_POST['action'] ?? '') === 'start_update') {
         $failed = true;
         $log[] = '当前已是最新版本 V' . PRODUCT_VERSION . '，无需更新。';
     } else {
-        $zipSrc = update_zip_source($info);
+        $zipSrc = update_zip_source($info, update_mirror_normalize((string)($_POST['mirror'] ?? 'github')));
         if ($zipSrc['url'] === '') {
             $failed = true;
             $log[] = '更新失败：该 Release 未提供 zip 安装包，且无法回退为源码包。';
@@ -787,11 +811,65 @@ if ($flash): ?>
     <noscript>
         <div class="alert alert-warn" style="margin-top:14px">
             <img src="../assets/svg/warn-circle.svg" alt="">
-            <span>当前浏览器已禁用 JavaScript，无法显示下载进度。请启用 JavaScript 后重试，或前往 <a href="<?php echo e(PRODUCT_GITHUB); ?>/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a> 手动下载安装包覆盖升级。</span>
+            <span>当前浏览器已禁用 JavaScript，无法显示下载进度。可在下方选择下载源后使用传统方式更新，或前往 <a href="<?php echo e(PRODUCT_GITHUB); ?>/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a> 手动下载安装包覆盖升级。</span>
         </div>
+        <form method="post" class="form" style="margin-top:14px">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="action" value="start_update">
+            <div class="form-item">
+                <label class="form-label">下载源</label>
+                <select class="form-input" name="mirror" style="max-width:320px">
+                    <?php foreach (update_mirror_list() as $mk => $mv): ?>
+                    <option value="<?php echo e($mk); ?>" <?php echo $mk === $defaultMirror ? 'selected' : ''; ?>><?php echo e((string)$mv['name']); ?> · <?php echo e((string)$mv['host']); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <button class="btn-primary" type="submit">传统方式更新（无进度条）</button>
+        </form>
     </noscript>
     <?php endif; ?>
 </section>
+
+<section class="card" style="max-width:860px">
+    <h2 class="card-title">下载源设置</h2>
+    <p class="card-desc">检测到新版本并点击更新后，系统会再次询问本次使用的下载源；此处设置的为默认选中项。若服务器无法直连 GitHub，建议将默认源设为加速镜像。</p>
+    <form method="post" class="form">
+        <?php echo csrf_field(); ?>
+        <input type="hidden" name="action" value="save_mirror">
+        <div class="src-grid">
+            <?php foreach (update_mirror_list() as $mk => $mv): ?>
+            <label class="src-card<?php echo $mk === $defaultMirror ? ' on' : ''; ?>" data-src>
+                <input type="radio" name="update_mirror" value="<?php echo e($mk); ?>" <?php echo $mk === $defaultMirror ? 'checked' : ''; ?>>
+                <span class="src-name"><?php echo e((string)$mv['name']); ?></span>
+                <span class="src-host"><?php echo e((string)$mv['host']); ?></span>
+                <span class="src-desc"><?php echo e((string)$mv['desc']); ?></span>
+            </label>
+            <?php endforeach; ?>
+        </div>
+        <button class="btn-primary" type="submit" style="margin-top:16px">保存默认下载源</button>
+    </form>
+</section>
+<style>
+.src-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:6px}
+.src-card{position:relative;display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--border,#E5E6EB);border-radius:10px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+.src-card:hover{border-color:var(--primary,#006EFF)}
+.src-card.on{border-color:var(--primary,#006EFF);background:rgba(0,110,255,.04);box-shadow:0 0 0 3px rgba(0,110,255,.08)}
+.src-card input{position:absolute;top:14px;right:14px;accent-color:var(--primary,#006EFF)}
+.src-name{font-size:14px;font-weight:600;color:var(--text-main,#1D2129);padding-right:22px}
+.src-host{font-family:Consolas,Menlo,monospace;font-size:12px;color:var(--text-third,#86909C)}
+.src-desc{font-size:12.5px;line-height:19px;color:var(--text-2,#4E5969)}
+</style>
+<script>
+(function(){
+    document.querySelectorAll('[data-src]').forEach(function(card){
+        card.addEventListener('click', function(){
+            document.querySelectorAll('[data-src]').forEach(function(c){ c.classList.remove('on'); });
+            card.classList.add('on');
+            var i = card.querySelector('input'); if (i) { i.checked = true; }
+        });
+    });
+})();
+</script>
 
 <?php if ($log): ?>
 <section class="card" style="max-width:860px">

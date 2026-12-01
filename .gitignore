@@ -22,3 +22,12 @@ uploads/ticket/*
 Thumbs.db
 .idea/
 .vscode/
+
+# 自定义头像（运行时上传，随站点数据保留）
+uploads/avatar/*
+!uploads/avatar/.gitkeep
+
+# WAF 限流计数与在线更新临时文件
+runtime/waf/*
+runtime/update/*
+runtime/*.lock

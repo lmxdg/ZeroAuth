@@ -148,6 +148,7 @@ function admin_header(string $title, string $active, array $admin): void
             'verify_logs' => ['验证日志', 'verify_logs.php', 'menu-log'],
             'piracy'      => ['盗版追踪', 'piracy_track.php', 'menu-lock'],
             'ip_ban'      => ['IP 封禁', 'ip_ban_manage.php', 'menu-lock'],
+            'waf'         => ['WAF 防护', 'waf.php', 'menu-lock'],
             'blacklist'   => ['黑名单管理', 'blacklist_manage.php', 'menu-lock'],
             'alert'       => ['告警中心', 'alert_center.php', 'menu-activity'],
             'audit'       => ['审计日志', 'audit_logs.php', 'menu-log'],

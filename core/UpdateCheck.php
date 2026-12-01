@@ -31,7 +31,21 @@ function update_check_fetch(bool $force = false): array
         $api = 'https://api.github.com/repos/' . $repo . '/releases/latest';
     }
     if ($api !== '' && function_exists('http_get')) {
-        $raw = http_get($api, 8, ['User-Agent: ZeroAuth-UpdateCheck', 'Accept: application/vnd.github+json']);
+        // 直连失败时按镜像顺序重试（部分加速节点同样支持 api.github.com 转发）
+        $candidates = [$api];
+        foreach (update_mirror_list() as $m) {
+            if (($m['prefix'] ?? '') !== '') {
+                $candidates[] = $m['prefix'] . $api;
+            }
+        }
+        $raw = false;
+        foreach ($candidates as $tryUrl) {
+            $raw = http_get($tryUrl, 8, ['User-Agent: ZeroAuth-UpdateCheck', 'Accept: application/vnd.github+json']);
+            if (is_string($raw) && $raw !== '' && str_contains($raw, 'tag_name')) {
+                break;
+            }
+            $raw = false;
+        }
         if (is_string($raw) && $raw !== '') {
             $j = json_decode($raw, true);
             if (is_array($j) && isset($j['tag_name'])) {
@@ -80,19 +94,87 @@ function update_has_new(): bool
 }
 
 // 一键更新安装包来源：优先 Release zip 资产，缺失时回退仓库源码 zip（codeload）
-function update_zip_source(array $info): array
+// $mirror 为下载源标识（github / ghfast / ghproxy），非直连时自动加镜像前缀
+function update_zip_source(array $info, string $mirror = ''): array
 {
+    $url  = '';
+    $name = '';
+    $size = 0;
+    $from = '';
     if (($info['zip_url'] ?? '') !== '') {
-        return ['url' => (string)$info['zip_url'], 'name' => (string)$info['zip_name'], 'size' => (int)$info['zip_size'], 'from' => 'release'];
-    }
-    if (defined('PRODUCT_GITHUB') && PRODUCT_GITHUB !== '' && ($info['tag'] ?? '') !== '') {
+        $url  = (string)$info['zip_url'];
+        $name = (string)$info['zip_name'];
+        $size = (int)$info['zip_size'];
+        $from = 'release';
+    } elseif (defined('PRODUCT_GITHUB') && PRODUCT_GITHUB !== '' && ($info['tag'] ?? '') !== '') {
         $repo = trim(parse_url(PRODUCT_GITHUB, PHP_URL_PATH) ?? '', '/');
-        return [
-            'url'  => 'https://codeload.github.com/' . $repo . '/zip/refs/tags/' . rawurlencode((string)$info['tag']),
-            'name' => $repo . '-' . (string)$info['tag'] . '.zip',
-            'size' => 0,
-            'from' => 'source',
-        ];
+        $url  = 'https://codeload.github.com/' . $repo . '/zip/refs/tags/' . rawurlencode((string)$info['tag']);
+        $name = $repo . '-' . (string)$info['tag'] . '.zip';
+        $size = 0;
+        $from = 'source';
     }
-    return ['url' => '', 'name' => '', 'size' => 0, 'from' => ''];
+    $raw = $url;
+    if ($url !== '' && $mirror !== '') {
+        $url = update_mirror_apply($url, $mirror);
+    }
+    return ['url' => $url, 'raw' => $raw, 'name' => $name, 'size' => $size, 'from' => $from, 'mirror' => $mirror];
 }
+
+/**
+ * 可用下载源清单
+ * 直连 GitHub 与两个公共加速镜像，命中率由高到低排列，供更新时由用户自行选择
+ */
+function update_mirror_list(): array
+{
+    return [
+        'github' => [
+            'name'   => 'GitHub 直连',
+            'prefix' => '',
+            'desc'   => '官方源，海外服务器 / 可直连环境首选',
+            'host'   => 'github.com',
+        ],
+        'ghfast' => [
+            'name'   => 'ghfast.top 加速',
+            'prefix' => 'https://ghfast.top/',
+            'desc'   => '国内加速节点，下载 Release 附件速度较快',
+            'host'   => 'ghfast.top',
+        ],
+        'ghproxy' => [
+            'name'   => 'gh-proxy.com 加速',
+            'prefix' => 'https://gh-proxy.com/',
+            'desc'   => '国内备用加速线路，直连与主镜像均失败时使用',
+            'host'   => 'gh-proxy.com',
+        ],
+    ];
+}
+
+/** 校验下载源标识，非法值回退为直连 */
+function update_mirror_normalize(string $mirror): string
+{
+    $list = update_mirror_list();
+    return isset($list[$mirror]) ? $mirror : 'github';
+}
+
+/** 按下载源拼接最终下载地址（仅 GitHub 域名加前缀，其他地址原样返回） */
+function update_mirror_apply(string $url, string $mirror): string
+{
+    $mirror = update_mirror_normalize($mirror);
+    $list = update_mirror_list();
+    $prefix = (string)($list[$mirror]['prefix'] ?? '');
+    if ($prefix === '' || $url === '') {
+        return $url;
+    }
+    if (!preg_match('#^https?://#i', $url)) {
+        return $url;
+    }
+    // 已带前缀（重复调用）时不再叠加
+    if (str_starts_with($url, $prefix)) {
+        return $url;
+    }
+    $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
+    if (!in_array($host, ['github.com', 'codeload.github.com', 'objects.githubusercontent.com', 'api.github.com'], true)) {
+        return $url;
+    }
+    return $prefix . $url;
+}
+

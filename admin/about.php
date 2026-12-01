@@ -16,6 +16,9 @@ $envItems = [
     ['真实 IP 获取', cfg('trust_proxy_ip', '1') === '1' ? '已开启' : '已关闭'],
     ['注册验证码', cfg('register_captcha', '1') === '1' ? '已开启' : '已关闭'],
     ['手机号注册', cfg('register_phone_enabled', '0') === '1' ? '已开启' : '已关闭'],
+    ['内置 WAF 防护', cfg('waf_enabled', '1') === '1' ? ('已开启（' . (cfg('waf_mode', 'block') === 'block' ? '拦截模式' : '观察模式') . '，' . count(waf_rules()) . ' 条规则）') : '已关闭'],
+    ['用户自定义头像', cfg('avatar_enabled', '1') === '1' ? '已开启' : '已关闭'],
+    ['默认更新下载源', (string)(update_mirror_list()[update_mirror_normalize(cfg('update_mirror', 'github'))]['name'] ?? 'GitHub 直连')],
     ['官方 QQ 群', PRODUCT_QQ_GROUP],
 ];
 
@@ -58,6 +61,7 @@ admin_header('关于系统', 'about', $admin);
         V2.2.2 起后台一键更新支持页内分块下载与实时进度显示，下载完成后自动替换文件。
         V2.2.3 起内置 AI 客服（用户中心悬浮窗，标准 OpenAI 接口，后台配置）与 Bug 广场（用户分享 Bug、互助回复、标记解决）。
         V2.2.4 起在线更新支持自定义后台目录全量同步（含新增后台页面），并在后台提供后台文件版本自检提示。
+        V2.2.5 起在线更新支持选择 GitHub 直连 / ghfast.top / gh-proxy.com 三种下载源，新增内置 WAF 防护模块（八大类攻击特征拦截、观察模式、自动封禁与命中日志）、用户自定义头像（后台开关）与 3 套全新首页主题，安装程序界面全面重做，运行环境要求提升为 PHP 8.2 ~ 8.6。
         插件与主题开发请参见系统 <code>docs/</code> 目录下的《插件开发文档》与《主题开发文档》。
     </p>
 </section>

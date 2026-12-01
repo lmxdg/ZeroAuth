@@ -103,6 +103,31 @@ if (is_post()) {
     csrf_check();
     $action = (string)($_POST['action'] ?? '');
 
+    if ($action === 'avatar') {
+        $res = avatar_save_upload((array)($_FILES['avatar'] ?? []), 'user', $uid);
+        if (!$res['ok']) {
+            $error = $res['msg'];
+        } else {
+            $oldAvatar = avatar_current_path('user', $uid);
+            db()->prepare('UPDATE `user` SET `avatar`=? WHERE `id`=?')->execute([$res['path'], $uid]);
+            if ($oldAvatar !== '' && $oldAvatar !== $res['path']) {
+                avatar_remove_file($oldAvatar);
+            }
+            audit('user', 'avatar_upload', 3, $uid, '上传自定义头像');
+            flash_set('ok', '头像已更新。');
+            redirect('profile.php');
+        }
+    }
+
+    if ($action === 'avatar_remove') {
+        $oldAvatar = avatar_current_path('user', $uid);
+        db()->prepare('UPDATE `user` SET `avatar`=? WHERE `id`=?')->execute(['', $uid]);
+        avatar_remove_file($oldAvatar);
+        audit('user', 'avatar_remove', 3, $uid, '恢复默认头像');
+        flash_set('ok', '已恢复默认头像。');
+        redirect('profile.php');
+    }
+
     if ($action === 'password') {
         $old = (string)($_POST['old_password'] ?? '');
         $new = (string)($_POST['new_password'] ?? '');
@@ -212,7 +237,7 @@ if (is_post()) {
     }
 }
 
-$stmt = db()->prepare('SELECT `username`,`email`,`phone`,`balance`,`real_status`,`real_name`,`real_reason`,`id_card`,`status`,`created_at`,`reg_ip`,`last_login_ip`,`last_login_time` FROM `user` WHERE `id`=?');
+$stmt = db()->prepare('SELECT `username`,`email`,`phone`,`balance`,`real_status`,`real_name`,`real_reason`,`id_card`,`status`,`created_at`,`reg_ip`,`last_login_ip`,`last_login_time`,`avatar` FROM `user` WHERE `id`=?');
 $stmt->execute([$uid]);
 $info = $stmt->fetch();
 
@@ -313,6 +338,10 @@ if ($error !== ''): ?>
 @media (max-width:768px){
 .profile-grid,.grid-2{grid-template-columns:1fr}
 .profile-banner-img{height:130px}
+.profile-avatar-ops{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.profile-avatar-form{display:flex;align-items:center;gap:8px;margin:0}
+.profile-avatar-btn{height:30px;line-height:28px;padding:0 12px;font-size:12.5px}
+.profile-avatar-tip{font-size:12px;color:var(--t3,#86909C)}
 .profile-head{padding:0 16px;margin-top:-34px}
 .profile-head-avatar{width:76px;height:76px}
 .profile-fields{grid-template-columns:1fr}
@@ -350,6 +379,30 @@ if ($error !== ''): ?>
                 归属地：<?php echo e(ip_geo_text($showIp) ?: '-'); ?>
                 <?php endif; ?>
             </div>
+            <?php
+            $avatarOn = avatar_scope_enabled('user');
+            $avatarPath = (string)($info['avatar'] ?? '');
+            ?>
+            <?php if ($avatarOn || $avatarPath !== ''): ?>
+            <div class="profile-avatar-ops">
+                <?php if ($avatarOn): ?>
+                <form method="post" enctype="multipart/form-data" class="profile-avatar-form">
+                    <?php echo csrf_field(); ?>
+                    <input type="hidden" name="action" value="avatar">
+                    <input type="file" name="avatar" id="avatarFile" accept=".jpg,.jpeg,.png,.gif,.webp" hidden>
+                    <button class="btn-plain profile-avatar-btn" type="button" id="avatarPick">上传头像</button>
+                    <span class="profile-avatar-tip">JPG / PNG / GIF / WEBP，不超过 <?php echo (int)round(avatar_max_bytes() / 1024); ?> KB</span>
+                </form>
+                <?php endif; ?>
+                <?php if ($avatarPath !== ''): ?>
+                <form method="post" class="profile-avatar-form">
+                    <?php echo csrf_field(); ?>
+                    <input type="hidden" name="action" value="avatar_remove">
+                    <button class="btn-plain profile-avatar-btn" type="submit">恢复默认头像</button>
+                </form>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
         </div>
     </div>
 </section>
@@ -1003,4 +1056,27 @@ if (is_file(ROOT_PATH . '/plugin/tencent_faceid/common.php')) {
 <?php echo turnstile_script_html(); ?>
 <?php endif; ?>
 
+<?php if (avatar_scope_enabled('user')): ?>
+<script>
+(function () {
+    var pick = document.getElementById('avatarPick');
+    var file = document.getElementById('avatarFile');
+    if (!pick || !file) { return; }
+    pick.addEventListener('click', function () { file.click(); });
+    file.addEventListener('change', function () {
+        if (!file.files || !file.files[0]) { return; }
+        var f = file.files[0];
+        var max = <?php echo (int)avatar_max_bytes(); ?>;
+        if (f.size > max) {
+            alert('图片体积超过限制（最大 ' + Math.round(max / 1024) + ' KB）');
+            file.value = '';
+            return;
+        }
+        pick.disabled = true;
+        pick.textContent = '上传中…';
+        file.form.submit();
+    });
+})();
+</script>
+<?php endif; ?>
 <?php user_footer(); ?>
