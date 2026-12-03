@@ -13,8 +13,8 @@ define('SCHEMA_FILE', __DIR__ . '/schema.sql');
 define('RUNTIME_PATH', ROOT_PATH . '/runtime');
 define('PRODUCT_NAME', 'ZeroAuth');
 define('PRODUCT_FULLNAME', 'ZeroAuth 云鉴权 软件授权 & 域名授权管理系统');
-define('PRODUCT_VERSION', '2.2.5');
-define('SYS_VERSION', '2.1.2');
+define('PRODUCT_VERSION', '2.2.6');
+define('SYS_VERSION', '2.1.3');
 define('PRODUCT_AUTHOR_ORIGINAL', 'APE开发项目组-玄猿工坊');
 define('PRODUCT_AUTHOR_DEV', 'MEMZ-LMXDG');
 define('PRODUCT_GITHUB', 'https://github.com/lmxdg/zeroauth');
@@ -381,7 +381,7 @@ function doInstall(array $data): bool|string
         ['smtp_from_name',       'ZeroAuth', '发件人名称'],
         ['site_name',            'ZeroAuth', '站点名称'],
         ['site_logo',            'https://esaimg.cdn1.vip/i/6ae2d0c99eb46_1793249481.png', '站点Logo'],
-        ['contact_qq_group',     '882138945', '官方QQ群'],
+        ['contact_qq_group',     '1131254879', '官方QQ群'],
         ['register_captcha',     '1',   '注册验证码开关 1开启 0关闭'],
         ['trust_proxy_ip',       '1',   '真实IP获取 1开启 0关闭'],
         ['waf_enabled',          '1',   '内置WAF总开关 1开启 0关闭'],

@@ -73,16 +73,19 @@ class LicenseSdkV2
             return ['ok' => false, 'result' => 'fail', 'reason' => 'secret_fetch_failed', 'msg' => '密钥拉取失败'];
         }
         [$domain, $serverIp] = $this->siteInfo();
+        $device = $this->deviceCode();
         $ts   = time();
-        $sign = hash_hmac('sha256', implode("\n", ['v2', $this->appKey, $licenseKey, $domain, $serverIp, (string)$ts]), (string)$secret['appsecret']);
+        // v3 签名：签名原文加入机器码，实现设备指纹强绑定
+        $sign = hash_hmac('sha256', implode("\n", ['v3', $this->appKey, $licenseKey, $domain, $serverIp, $device, (string)$ts]), (string)$secret['appsecret']);
 
         $resp = $this->httpPostJson($this->apiBase . '/api/license/verify', [
             'appKey'      => $this->appKey,
             'licenseKey'  => $licenseKey,
             'domain'      => $domain,
             'serverIp'    => $serverIp,
+            'deviceCode'  => $device,
             'timestamp'   => $ts,
-            'signVersion' => 'v2',
+            'signVersion' => 'v3',
             'sign'        => $sign,
         ]);
         if ($resp === null) {
@@ -98,6 +101,41 @@ class LicenseSdkV2
         ];
     }
 
+    // 心跳：定时上报设备活性，刷新 last_verify_time，不消耗验证次数
+    public function heartbeat(string $licenseKey = ''): array
+    {
+        $secret = $this->fetchSecret();
+        if ($secret === null) {
+            return ['ok' => false, 'result' => 'fail', 'reason' => 'secret_fetch_failed', 'msg' => '密钥拉取失败'];
+        }
+        [$domain, $serverIp] = $this->siteInfo();
+        $device = $this->deviceCode();
+        $ts   = time();
+        $sign = hash_hmac('sha256', implode("\n", ['v3', $this->appKey, $licenseKey, $domain, $serverIp, $device, (string)$ts]), (string)$secret['appsecret']);
+
+        $resp = $this->httpPostJson($this->apiBase . '/api/license/heartbeat', [
+            'appKey'      => $this->appKey,
+            'licenseKey'  => $licenseKey,
+            'domain'      => $domain,
+            'serverIp'    => $serverIp,
+            'deviceCode'  => $device,
+            'timestamp'   => $ts,
+            'signVersion' => 'v3',
+            'sign'        => $sign,
+        ]);
+        if ($resp === null) {
+            return ['ok' => false, 'result' => 'fail', 'reason' => 'network_error', 'msg' => '授权服务不可达'];
+        }
+        $data = is_array($resp['data'] ?? null) ? $resp['data'] : [];
+        return [
+            'ok'     => ((int)($resp['code'] ?? 0) === 200),
+            'result' => (string)($data['result'] ?? 'fail'),
+            'reason' => (string)($data['reason'] ?? ''),
+            'msg'    => (string)($resp['msg'] ?? ''),
+            'data'   => $data,
+        ];
+    }
+
     public function versionCheck(string $currentVersion, string $licenseKey = ''): array
     {
         $secret = $this->fetchSecret();
@@ -105,8 +143,9 @@ class LicenseSdkV2
             return ['ok' => false, 'msg' => '密钥拉取失败'];
         }
         [$domain, $serverIp] = $this->siteInfo();
+        $device = $this->deviceCode();
         $ts   = time();
-        $sign = hash_hmac('sha256', implode("\n", ['v2', $this->appKey, $currentVersion, $licenseKey, $domain, $serverIp, (string)$ts]), (string)$secret['appsecret']);
+        $sign = hash_hmac('sha256', implode("\n", ['v3', $this->appKey, $currentVersion, $licenseKey, $domain, $serverIp, $device, (string)$ts]), (string)$secret['appsecret']);
 
         $resp = $this->httpPostJson($this->apiBase . '/api/app/version/check', [
             'appKey'         => $this->appKey,
@@ -114,8 +153,9 @@ class LicenseSdkV2
             'licenseKey'     => $licenseKey,
             'domain'         => $domain,
             'serverIp'       => $serverIp,
+            'deviceCode'     => $device,
             'timestamp'      => $ts,
-            'signVersion'    => 'v2',
+            'signVersion'    => 'v3',
             'sign'           => $sign,
         ]);
         if ($resp === null) {
@@ -313,7 +353,9 @@ def verify(license_key=""):
 
     domain, server_ip = site_info()
     ts = int(time.time())
-    sign_src = "\n".join(["v2", APP_KEY, license_key, domain, server_ip, str(ts)])
+    device = _device_code()
+    # v3 签名：签名原文加入机器码，实现设备指纹强绑定
+    sign_src = "\n".join(["v3", APP_KEY, license_key, domain, server_ip, device, str(ts)])
     sign = hmac.new(str(secret.get("appsecret", "")).encode("utf-8"), sign_src.encode("utf-8"), hashlib.sha256).hexdigest()
 
     payload = {
@@ -321,8 +363,9 @@ def verify(license_key=""):
         "licenseKey": license_key,
         "domain": domain,
         "serverIp": server_ip,
+        "deviceCode": device,
         "timestamp": ts,
-        "signVersion": "v2",
+        "signVersion": "v3",
         "sign": sign,
     }
     resp = _http_json(API_BASE + "/api/license/verify", payload, timeout=8)
@@ -339,8 +382,45 @@ def verify(license_key=""):
     }
 
 
+def heartbeat(license_key=""):
+    """心跳：定时上报设备活性，刷新 last_verify_time，不消耗验证次数"""
+    secret = fetch_secret()
+    if not secret:
+        return {"ok": False, "result": "fail", "reason": "secret_fetch_failed", "msg": "密钥拉取失败"}
+
+    domain, server_ip = site_info()
+    ts = int(time.time())
+    device = _device_code()
+    sign_src = "\n".join(["v3", APP_KEY, license_key, domain, server_ip, device, str(ts)])
+    sign = hmac.new(str(secret.get("appsecret", "")).encode("utf-8"), sign_src.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    payload = {
+        "appKey": APP_KEY,
+        "licenseKey": license_key,
+        "domain": domain,
+        "serverIp": server_ip,
+        "deviceCode": device,
+        "timestamp": ts,
+        "signVersion": "v3",
+        "sign": sign,
+    }
+    resp = _http_json(API_BASE + "/api/license/heartbeat", payload, timeout=8)
+    if not resp:
+        return {"ok": False, "result": "fail", "reason": "network_error", "msg": "授权服务不可达"}
+
+    data = resp.get("data") if isinstance(resp.get("data"), dict) else {}
+    return {
+        "ok": int(resp.get("code", 0)) == 200,
+        "result": data.get("result", "fail"),
+        "reason": data.get("reason", ""),
+        "msg": resp.get("msg", ""),
+        "data": data,
+    }
+
+
 if __name__ == "__main__":
     print(verify(os.environ.get("LICENSE_KEY", "")))
+    print(heartbeat(os.environ.get("LICENSE_KEY", "")))
 PY_SDK;
 
     $java = <<<'JAVA_SDK'
@@ -396,7 +476,9 @@ final class LicenseSdkV2 {
 
         long ts = System.currentTimeMillis() / 1000;
         String key = licenseKey == null ? "" : licenseKey;
-        String signSrc = String.join("\n", "v2", APP_KEY, key, DOMAIN, SERVER_IP, Long.toString(ts));
+        String device = deviceCode();
+        // v3 签名：签名原文加入机器码，实现设备指纹强绑定
+        String signSrc = String.join("\n", "v3", APP_KEY, key, DOMAIN, SERVER_IP, device, Long.toString(ts));
         String sign = hmacSha256(secret.get("appsecret"), signSrc);
 
         Map<String, Object> body = new LinkedHashMap<>();
@@ -404,8 +486,9 @@ final class LicenseSdkV2 {
         body.put("licenseKey", key);
         body.put("domain", DOMAIN);
         body.put("serverIp", SERVER_IP);
+        body.put("deviceCode", device);
         body.put("timestamp", ts);
-        body.put("signVersion", "v2");
+        body.put("signVersion", "v3");
         body.put("sign", sign);
 
         String raw = httpPostJson(API_BASE + "/api/license/verify", body);
@@ -419,6 +502,45 @@ final class LicenseSdkV2 {
         out.msg = jsonString(raw, "msg", "");
         out.appSecret = secret.get("appsecret");
         out.ok = "pass".equals(out.result);
+        return out;
+    }
+
+    // 心跳：定时上报设备活性，刷新 last_verify_time，不消耗验证次数
+    public static Result heartbeat(String licenseKey) {
+        Result out = new Result();
+        Map<String, String> secret = fetchSecret();
+        if (secret == null) {
+            out.reason = "secret_fetch_failed";
+            out.msg = "密钥拉取失败";
+            return out;
+        }
+
+        long ts = System.currentTimeMillis() / 1000;
+        String key = licenseKey == null ? "" : licenseKey;
+        String device = deviceCode();
+        String signSrc = String.join("\n", "v3", APP_KEY, key, DOMAIN, SERVER_IP, device, Long.toString(ts));
+        String sign = hmacSha256(secret.get("appsecret"), signSrc);
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("appKey", APP_KEY);
+        body.put("licenseKey", key);
+        body.put("domain", DOMAIN);
+        body.put("serverIp", SERVER_IP);
+        body.put("deviceCode", device);
+        body.put("timestamp", ts);
+        body.put("signVersion", "v3");
+        body.put("sign", sign);
+
+        String raw = httpPostJson(API_BASE + "/api/license/heartbeat", body);
+        if (raw == null) {
+            out.reason = "network_error";
+            out.msg = "授权服务不可达";
+            return out;
+        }
+        out.result = jsonString(raw, "result", "fail");
+        out.reason = jsonString(raw, "reason", "");
+        out.msg = jsonString(raw, "msg", "");
+        out.ok = jsonLong(raw, "code", 0) == 200;
         return out;
     }
 
@@ -750,14 +872,17 @@ func Verify(licenseKey string) VerifyResult {
 
 	d, ip := siteInfo()
 	ts := time.Now().Unix()
-	signSrc := strings.Join([]string{"v2", appKey, licenseKey, d, ip, strconv.FormatInt(ts, 10)}, "\n")
+	device := deviceCode()
+	// v3 签名：签名原文加入机器码，实现设备指纹强绑定
+	signSrc := strings.Join([]string{"v3", appKey, licenseKey, d, ip, device, strconv.FormatInt(ts, 10)}, "\n")
 	body := map[string]interface{}{
 		"appKey":      appKey,
 		"licenseKey":  licenseKey,
 		"domain":      d,
 		"serverIp":    ip,
+		"deviceCode":  device,
 		"timestamp":   ts,
-		"signVersion": "v2",
+		"signVersion": "v3",
 		"sign":        hmacSHA256(secret.AppSecret, signSrc),
 	}
 
@@ -777,6 +902,51 @@ func Verify(licenseKey string) VerifyResult {
 	reason, _ := envelope.Data["reason"].(string)
 	return VerifyResult{
 		OK:     result == "pass",
+		Result: result,
+		Reason: reason,
+		Msg:    envelope.Msg,
+		Data:   envelope.Data,
+	}
+}
+
+// Heartbeat 心跳：定时上报设备活性，刷新 last_verify_time，不消耗验证次数
+func Heartbeat(licenseKey string) VerifyResult {
+	secret, err := FetchSecret()
+	if err != nil || secret == nil {
+		return VerifyResult{Result: "fail", Reason: "secret_fetch_failed", Msg: "密钥拉取失败"}
+	}
+
+	d, ip := siteInfo()
+	ts := time.Now().Unix()
+	device := deviceCode()
+	signSrc := strings.Join([]string{"v3", appKey, licenseKey, d, ip, device, strconv.FormatInt(ts, 10)}, "\n")
+	body := map[string]interface{}{
+		"appKey":      appKey,
+		"licenseKey":  licenseKey,
+		"domain":      d,
+		"serverIp":    ip,
+		"deviceCode":  device,
+		"timestamp":   ts,
+		"signVersion": "v3",
+		"sign":        hmacSHA256(secret.AppSecret, signSrc),
+	}
+
+	raw, err := httpPostJSON(apiBase+"/api/license/heartbeat", body)
+	if err != nil {
+		return VerifyResult{Result: "fail", Reason: "network_error", Msg: "授权服务不可达"}
+	}
+	var envelope struct {
+		Code int                    `json:"code"`
+		Msg  string                 `json:"msg"`
+		Data map[string]interface{} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return VerifyResult{Result: "fail", Reason: "bad_response", Msg: "响应解析失败"}
+	}
+	result, _ := envelope.Data["result"].(string)
+	reason, _ := envelope.Data["reason"].(string)
+	return VerifyResult{
+		OK:     envelope.Code == 200,
 		Result: result,
 		Reason: reason,
 		Msg:    envelope.Msg,
@@ -930,7 +1100,9 @@ async function verify(licenseKey = '') {
 
     const [domain, serverIp] = siteInfo();
     const ts = Math.floor(Date.now() / 1000);
-    const signSrc = ['v2', APP_KEY, licenseKey, domain, serverIp, String(ts)].join('\n');
+    const device = deviceCode();
+    // v3 签名：签名原文加入机器码，实现设备指纹强绑定
+    const signSrc = ['v3', APP_KEY, licenseKey, domain, serverIp, device, String(ts)].join('\n');
     const sign = hmacSha256(String(secret.appsecret || ''), signSrc);
 
     const resp = await httpJson(`${API_BASE}/api/license/verify`, {
@@ -938,8 +1110,9 @@ async function verify(licenseKey = '') {
         licenseKey,
         domain,
         serverIp,
+        deviceCode: device,
         timestamp: ts,
-        signVersion: 'v2',
+        signVersion: 'v3',
         sign,
     });
     if (!resp) {
@@ -955,10 +1128,47 @@ async function verify(licenseKey = '') {
     };
 }
 
-module.exports = { verify, fetchSecret };
+// 心跳：定时上报设备活性，刷新 last_verify_time，不消耗验证次数
+async function heartbeat(licenseKey = '') {
+    const secret = await fetchSecret();
+    if (!secret) {
+        return { ok: false, result: 'fail', reason: 'secret_fetch_failed', msg: '密钥拉取失败' };
+    }
+
+    const [domain, serverIp] = siteInfo();
+    const ts = Math.floor(Date.now() / 1000);
+    const device = deviceCode();
+    const signSrc = ['v3', APP_KEY, licenseKey, domain, serverIp, device, String(ts)].join('\n');
+    const sign = hmacSha256(String(secret.appsecret || ''), signSrc);
+
+    const resp = await httpJson(`${API_BASE}/api/license/heartbeat`, {
+        appKey: APP_KEY,
+        licenseKey,
+        domain,
+        serverIp,
+        deviceCode: device,
+        timestamp: ts,
+        signVersion: 'v3',
+        sign,
+    });
+    if (!resp) {
+        return { ok: false, result: 'fail', reason: 'network_error', msg: '授权服务不可达' };
+    }
+    const data = resp.data && typeof resp.data === 'object' ? resp.data : {};
+    return {
+        ok: Number(resp.code) === 200,
+        result: data.result || 'fail',
+        reason: data.reason || '',
+        msg: resp.msg || '',
+        data,
+    };
+}
+
+module.exports = { verify, heartbeat, fetchSecret, deviceCode };
 
 if (require.main === module) {
     verify(process.env.LICENSE_KEY || '').then((r) => console.log(r));
+    heartbeat(process.env.LICENSE_KEY || '').then((r) => console.log(r));
 }
 NODE_SDK;
 
@@ -1135,6 +1345,22 @@ static std::map<std::string, std::string> fetchSecret() {
     return cachedSecret;
 }
 
+// 统一请求解析：byCode=false 时按 result==pass 判定（verify），true 时按 code==200 判定（heartbeat）
+static VerifyResult sdkRequest(const std::string& url, const std::string& body, bool byCode = false) {
+    VerifyResult out;
+    std::string raw = httpRequest(url, body);
+    if (raw.empty()) {
+        out.reason = "network_error";
+        out.msg = "授权服务不可达";
+        return out;
+    }
+    out.result = jsonString(raw, "result", "fail");
+    out.reason = jsonString(raw, "reason");
+    out.msg = jsonString(raw, "msg");
+    out.ok = byCode ? jsonLong(raw, "code") == 200 : out.result == "pass";
+    return out;
+}
+
 static VerifyResult verify(const std::string& licenseKey = "") {
     VerifyResult out;
     auto secret = fetchSecret();
@@ -1145,25 +1371,42 @@ static VerifyResult verify(const std::string& licenseKey = "") {
     }
 
     long ts = static_cast<long>(std::time(nullptr));
-    std::string signSrc = "v2\n" + APP_KEY + "\n" + licenseKey + "\n" + DOMAIN + "\n" + SERVER_IP + "\n" + std::to_string(ts);
+    std::string device = deviceCode();
+    // v3 签名：签名原文加入机器码，实现设备指纹强绑定
+    std::string signSrc = "v3\n" + APP_KEY + "\n" + licenseKey + "\n" + DOMAIN + "\n" + SERVER_IP + "\n" + device + "\n" + std::to_string(ts);
     std::string sign = hmacSha256(secret["appsecret"], signSrc);
 
     std::ostringstream body;
     body << "{\"appKey\":\"" << APP_KEY << "\",\"licenseKey\":\"" << licenseKey << "\","
          << "\"domain\":\"" << DOMAIN << "\",\"serverIp\":\"" << SERVER_IP << "\","
-         << "\"timestamp\":" << ts << ",\"signVersion\":\"v2\",\"sign\":\"" << sign << "\"}";
+         << "\"deviceCode\":\"" << device << "\","
+         << "\"timestamp\":" << ts << ",\"signVersion\":\"v3\",\"sign\":\"" << sign << "\"}";
 
-    std::string raw = httpRequest(API_BASE + "/api/license/verify", body.str());
-    if (raw.empty()) {
-        out.reason = "network_error";
-        out.msg = "授权服务不可达";
+    return sdkRequest(API_BASE + "/api/license/verify", body.str(), false);
+}
+
+// 心跳：定时上报设备活性，刷新 last_verify_time，不消耗验证次数
+static VerifyResult heartbeat(const std::string& licenseKey = "") {
+    VerifyResult out;
+    auto secret = fetchSecret();
+    if (secret.empty() || secret.find("appsecret") == secret.end()) {
+        out.reason = "secret_fetch_failed";
+        out.msg = "密钥拉取失败";
         return out;
     }
-    out.result = jsonString(raw, "result", "fail");
-    out.reason = jsonString(raw, "reason");
-    out.msg = jsonString(raw, "msg");
-    out.ok = out.result == "pass";
-    return out;
+
+    long ts = static_cast<long>(std::time(nullptr));
+    std::string device = deviceCode();
+    std::string signSrc = "v3\n" + APP_KEY + "\n" + licenseKey + "\n" + DOMAIN + "\n" + SERVER_IP + "\n" + device + "\n" + std::to_string(ts);
+    std::string sign = hmacSha256(secret["appsecret"], signSrc);
+
+    std::ostringstream body;
+    body << "{\"appKey\":\"" << APP_KEY << "\",\"licenseKey\":\"" << licenseKey << "\","
+         << "\"domain\":\"" << DOMAIN << "\",\"serverIp\":\"" << SERVER_IP << "\","
+         << "\"deviceCode\":\"" << device << "\","
+         << "\"timestamp\":" << ts << ",\"signVersion\":\"v3\",\"sign\":\"" << sign << "\"}";
+
+    return sdkRequest(API_BASE + "/api/license/heartbeat", body.str(), true);
 }
 
 } // namespace ape_sdk

@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS `app` (
   `price` decimal(10,2) NOT NULL DEFAULT 0.00 COMMENT '售价（用户中心购买，0=不上架）',
   `status` tinyint unsigned NOT NULL DEFAULT 1 COMMENT '状态 1启用 2停用',
   `remark` varchar(255) NOT NULL DEFAULT '' COMMENT '备注',
+  `icon` varchar(255) NOT NULL DEFAULT '' COMMENT '套餐图标相对路径（uploads/package/ 下）',
   `created_at` int unsigned NOT NULL DEFAULT 0 COMMENT '创建时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_app_id` (`app_id`),
@@ -449,6 +450,7 @@ CREATE TABLE IF NOT EXISTS `app_package` (
   `sort` int NOT NULL DEFAULT 0 COMMENT '排序（越大越靠前）',
   `status` tinyint unsigned NOT NULL DEFAULT 1 COMMENT '1启用 0停用',
   `remark` varchar(255) NOT NULL DEFAULT '' COMMENT '备注',
+  `icon` varchar(255) NOT NULL DEFAULT '' COMMENT '套餐图标相对路径（uploads/package/ 下）',
   `created_at` int unsigned NOT NULL DEFAULT 0 COMMENT '创建时间',
   PRIMARY KEY (`id`),
   KEY `app` (`app_id`,`status`)

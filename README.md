@@ -6,9 +6,9 @@
 
 **轻量 · 高安全 · 开箱即用的软件授权 & 域名授权管理系统**
 
-`V2.2.5` · 内核 `V2.1.2` · 原生 PHP · 零框架依赖
+`V2.2.6` · 内核 `V2.1.3` · 原生 PHP · 零框架依赖
 
-[![Version](https://img.shields.io/badge/version-2.2.5-blue)](https://github.com/lmxdg/ZeroAuth/releases)
+[![Version](https://img.shields.io/badge/version-2.2.6-blue)](https://github.com/lmxdg/ZeroAuth/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![PHP](https://img.shields.io/badge/PHP-8.2%20--%208.6-777BB4?logo=php&logoColor=white)](https://www.php.net/)
 [![MySQL](https://img.shields.io/badge/MySQL-5.6%20--%205.7-4479A1?logo=mysql&logoColor=white)](https://www.mysql.com/)
@@ -137,18 +137,21 @@ ZeroAuth/
 ├── core/               # 内核：引导、安全、支付、邮件、插件系统、SDK 模板
 ├── plugin/             # 插件目录（支付 / 验证码 / 实名 / 首页主题模板）
 ├── install/            # 安装向导
-├── docs/               # 内置开发文档（插件 / 主题）
 ├── assets/             # 静态资源（CSS / JS / SVG / 图片 / 库）
 ├── runtime/            # 运行时数据（缓存、备份、限流、防重放）
 ├── uploads/            # 上传目录（站点图标 / 工单附件）
-├── index.php           # 首页入口
-├── 插件开发文档.md      # 插件开发指南
-├── 主题开发文档.md      # 主题开发指南
-├── 更新说明.md          # 版本更新记录
-└── 部署要求.md          # 部署环境说明
+├── core/DevDocs.php    # 内置开发文档（插件 / 主题 / 更新说明 / 部署要求，内嵌 PHP）
+└── index.php           # 首页入口
 ```
 
 ## 更新日志
+
+### V2.2.6（2026-12-03）· 内核 V2.1.3
+
+- SDK 支持心跳（`heartbeat`）与机器码绑定，新增 `v3` 签名（机器码纳入签名原文），六语言 SDK 模板同步升级；服务端新增 `/api/license/heartbeat` 心跳接口
+- 套餐（商品）支持上传图标（后台新增/编辑，购买页展示）
+- 内置文档统一内嵌 `core/DevDocs.php`，移除独立 `docs/` 目录
+- 官方 QQ 群更新为 `1131254879`
 
 ### V2.2.5（2026-12-01）· 内核 V2.1.2
 
@@ -226,15 +229,15 @@ ZeroAuth/
 <details>
 <summary>查看历史版本 V2.2.1 / V2.2.0 / V2.1.5 …</summary>
 
-完整更新记录请见 [更新说明.md](更新说明.md)，或前往 [Releases](https://github.com/lmxdg/ZeroAuth/releases) 查看每个版本的详细说明。
+完整更新记录内嵌于 `core/DevDocs.php`（后台「开发者文档」可读），或前往 [Releases](https://github.com/lmxdg/ZeroAuth/releases) 查看每个版本的详细说明。
 
 </details>
 
 ## 二次开发
 
-- 📄 [插件开发文档](插件开发文档.md)：插件元数据、配置项、框架 API、示例与上架清单
-- 🎨 [主题开发文档](主题开发文档.md)：首页模板开发规范与接入方式
-- 📋 [更新说明](更新说明.md)：各版本完整更新记录
+- 📄 插件开发文档（内嵌 `core/DevDocs.php`，后台「开发者文档」可读）：插件元数据、配置项、框架 API、示例与上架清单
+- 🎨 主题开发文档（内嵌 `core/DevDocs.php`）：首页模板开发规范与接入方式
+- 📋 更新说明（内嵌 `core/DevDocs.php`）：各版本完整更新记录
 
 后台「开发者」栏目可直接阅读内置文档，插件放入 `plugin/` 目录即可在插件商店中识别安装。
 
@@ -254,6 +257,6 @@ ZeroAuth/
 
 - **原作者**：APE开发项目组-玄猿工坊
 - **二次开发**：MEMZ-LMXDG
-- **官方交流群**：QQ 群 `882138945`
+- **官方交流群**：QQ 群 `1131254879`
 
 感谢所有为项目贡献代码、提交 Issue 与建议的开发者。

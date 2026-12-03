@@ -53,7 +53,8 @@ admin_header('开发文档', 'docs_api', $admin);
         <table class="tb">
             <thead><tr><th>接口</th><th>方法</th><th>鉴权方式</th><th>用途</th></tr></thead>
             <tbody>
-            <tr><td class="cell-code cell-main">/api/license/verify</td><td>POST</td><td>AppSecret + HMAC-SHA256 v2</td><td>新版授权校验（域名 / 泛域名 / IP / 卡密），推荐新项目使用</td></tr>
+            <tr><td class="cell-code cell-main">/api/license/verify</td><td>POST</td><td>AppSecret + HMAC-SHA256 v2 / v3</td><td>新版授权校验（域名 / 泛域名 / IP / 卡密 / 机器码），推荐新项目使用</td></tr>
+            <tr><td class="cell-code cell-main">/api/license/heartbeat</td><td>POST</td><td>AppSecret + HMAC-SHA256 v3</td><td>授权心跳：定时上报设备活性（机器码绑定），不消耗验证次数</td></tr>
             <tr><td class="cell-code">/api/auth.php</td><td>POST</td><td>AppSecret + 参数签名</td><td>卡密 + 域名 + 设备校验，兼容旧版 SDK</td></tr>
             <tr><td class="cell-code">/api/get_secret.php</td><td>POST</td><td>AppSecret + 参数签名</td><td>域名与设备双绑通过后下发 AppKey / AppSecret</td></tr>
             <tr><td class="cell-code">/api/cloud_var.php</td><td>POST</td><td>公开读取 / 私密读取需签名</td><td>读取应用云变量（公告、开关、配置片段）</td></tr>
@@ -132,18 +133,22 @@ TXT
             <tr><td class="cell-code">serverIp</td><td>否</td><td>当前服务器 IP，用于 IP 授权与风控追踪</td></tr>
             <tr><td class="cell-code">timestamp</td><td>是</td><td>Unix 秒级时间戳</td></tr>
             <tr><td class="cell-code">nonce</td><td>否</td><td>推荐传入，用于防重放</td></tr>
-            <tr><td class="cell-code">signVersion</td><td>是</td><td>新接入固定 <code>v2</code></td></tr>
+            <tr><td class="cell-code">deviceCode</td><td>v3 必填</td><td>机器码（设备指纹，≤128 字符），v3 签名纳入签名原文</td></tr>
+            <tr><td class="cell-code">signVersion</td><td>是</td><td>新接入固定 <code>v3</code>（机器码绑定），兼容 <code>v2</code></td></tr>
             <tr><td class="cell-code">sign</td><td>是</td><td>HMAC-SHA256 小写十六进制签名</td></tr>
             <tr><td class="cell-code">payload</td><td>否</td><td>AES-256-GCM 加密请求体，见第十节</td></tr>
             </tbody>
         </table>
     </div>
-    <p class="card-desc" style="margin-top:10px"><b>签名规范：</b><code>licenseKey / domain / serverIp</code> 为空时保留空串，规范串固定 6 段。</p>
+    <p class="card-desc" style="margin-top:10px"><b>签名规范：</b><code>licenseKey / domain / serverIp</code> 为空时保留空串；<code>v2</code> 规范串固定 6 段，<code>v3</code> 在 v2 基础上追加 <code>deviceCode</code> 共 7 段。</p>
     <?php echo doc_pre(<<<'TXT'
 v2 规范串（固定 6 段，字段为空时保留空串）：
 v2\nappKey\nlicenseKey\ndomain\nserverIp\ntimestamp
 
 sign = hex( HMAC-SHA256(appSecret, 规范串) )   // 小写
+
+v3 规范串（机器码绑定，固定 7 段）：
+v3\nappKey\nlicenseKey\ndomain\nserverIp\ndeviceCode\ntimestamp
 
 v1 兼容签名（仅历史站点）：
 sign = md5(appKey + target + timestamp + appSecret)
@@ -211,6 +216,38 @@ TXT
 </section>
 
 <section class="card" id="sec-auth">
+    <h2 class="card-title">四点五、授权心跳 /api/license/heartbeat</h2>
+    <p class="card-desc">请求方式：<b>POST</b>　Content-Type：<b>application/json</b>　签名：<b>HMAC-SHA256 v3（推荐）或 v2</b>　时间窗口：<b>±10 分钟</b></p>
+    <p class="card-desc">用途：客户端定时（建议 5 分钟）上报设备活性，服务端刷新 <code>license_device.last_verify_time / bind_ip</code>。心跳<b>不绑定新设备</b>、<b>不消耗次数型授权的验证次数</b>、<b>不写入验证日志</b>，适合做在线状态监控与到期提醒。</p>
+    <div class="table-wrap">
+        <table class="tb">
+            <thead><tr><th>字段</th><th>必填</th><th>说明</th></tr></thead>
+            <tbody>
+            <tr><td class="cell-code cell-main">appKey</td><td>是</td><td>应用标识</td></tr>
+            <tr><td class="cell-code">licenseKey</td><td>是</td><td>卡密（设备须已通过 verify 绑定）</td></tr>
+            <tr><td class="cell-code">domain</td><td>否</td><td>当前访问域名</td></tr>
+            <tr><td class="cell-code">serverIp</td><td>否</td><td>当前服务器 IP</td></tr>
+            <tr><td class="cell-code">deviceCode</td><td>v3 必填</td><td>机器码，须与 verify 时一致</td></tr>
+            <tr><td class="cell-code">timestamp</td><td>是</td><td>Unix 秒级时间戳</td></tr>
+            <tr><td class="cell-code">signVersion</td><td>是</td><td><code>v3</code>（机器码绑定）或 <code>v2</code></td></tr>
+            <tr><td class="cell-code">sign</td><td>是</td><td>HMAC-SHA256 小写十六进制签名</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <?php echo doc_pre(<<<'TXT'
+POST /api/license/heartbeat
+{ "appKey": "...", "licenseKey": "...", "domain": "example.com",
+  "serverIp": "1.2.3.4", "deviceCode": "sha256(机器指纹)",
+  "timestamp": 1760000000, "signVersion": "v3", "sign": "..." }
+
+成功响应（data）：
+{ "result": "pass", "appName": "...", "expireAt": "2026-12-31 23:59:59",
+  "expireTime": 1798751999, "serverTime": 1760000000, "interval": 300 }
+
+常见失败 reason：device_not_bound（设备未绑定，先调 verify）、
+license_not_found / license_disabled / expired / target_mismatch
+TXT
+); ?>
     <h2 class="card-title">五、卡密设备校验 /api/auth.php</h2>
     <p class="card-desc">兼容旧版 SDK：校验卡密、域名、设备三者关系，并在首次使用时自动绑定设备。<b>所有字段均必填</b>（含 <code>nonce</code>）。</p>
     <div class="table-wrap">
@@ -660,7 +697,7 @@ TXT
 
 <section class="card" id="sec-plugin">
     <h2 class="card-title">十三、插件开发</h2>
-    <p class="card-desc">插件采用文件驱动：系统扫描 <code>plugin/*/Plugin.php</code>，放入目录即被识别，再到后台「插件商店」启用。完整说明见根目录 <code>docs/插件开发文档.md</code>。</p>
+    <p class="card-desc">插件采用文件驱动：系统扫描 <code>plugin/*/Plugin.php</code>，放入目录即被识别，再到后台「插件商店」启用。完整说明见后台「插件开发文档」（内嵌于 core/DevDocs.php）。</p>
     <?php echo doc_pre(<<<'TXT'
 plugin/
 └── myplug/
@@ -719,7 +756,7 @@ TXT
 
 <section class="card" id="sec-theme">
     <h2 class="card-title">十四、主题开发</h2>
-    <p class="card-desc">官网首页由 <code>cat = template</code> 的主题插件渲染，核心文件是 <code>home.php</code>。完整说明见根目录 <code>docs/主题开发文档.md</code>。</p>
+    <p class="card-desc">官网首页由 <code>cat = template</code> 的主题插件渲染，核心文件是 <code>home.php</code>。完整说明见后台「主题开发文档」（内嵌于 core/DevDocs.php）。</p>
     <?php echo doc_pre(<<<'TXT'
 plugin/mytheme/
 ├── Plugin.php     cat 必须为 template，sort 越小优先级越高

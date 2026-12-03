@@ -1,11 +1,549 @@
-# ZeroAuth V2.2.5 更新说明
+<?php
+// 系统内置文档（内嵌 PHP，不再依赖独立的 docs 目录）
+declare(strict_types=1);
 
-> 产品版本：2.2.5　内核版本：2.1.2　文档版本：2026.12
-> 原作者：APE开发项目组-玄猿工坊　二次开发：**MEMZ-LMXDG**　官方 QQ 群：882138945
+/**
+ * 返回指定文档的 Markdown 原文。
+ * $key：plugin=插件开发文档 theme=主题开发文档 changelog=更新说明 deploy=部署要求
+ */
+function dev_doc(string $key): string
+{
+    static $docs = [
+        'plugin' => '# ZeroAuth 插件开发文档（全新版）
+
+> 适用版本：ZeroAuth V2.0+（内核 2.0）　文档版本：2026.11
+> 作者：APE开发项目组-玄猿工坊　官方 QQ 群：1131254879
+> **发布插件请保留系统版权信息与「关于系统」入口。**
+
+本版为全新重写版：先给出最小可运行流程，再说明元数据、生命周期、框架 API 与各分类插件约定。
+
+---
+
+## 1. 插件系统机制
+
+- **文件驱动**：系统扫描 `plugin/*/Plugin.php`，返回数组即注册一个插件，无需写数据库或注册中心；
+- **即放即识别**：目录上传后刷新后台「插件商店」即可看到；
+- **状态存库**：启用 / 停用 / 卸载状态保存在 `plugin` 表，配置保存在 `plugin` 表或 `sys_config`；
+- **分类展示**：插件商店按 `captcha / login / pay / realname / template` 分类筛选；
+- **共享库**：`plugin/common/` 是无 `Plugin.php` 的公共代码目录，不会被识别为插件。
+
+## 2. 最小可运行流程
+
+```text
+1) 新建目录：网站根目录/plugin/myplug/
+2) 写入 Plugin.php（返回元数据数组）
+3) 需要业务页面时再添加 entry.php / pay.php / home.php 等文件
+4) 后台「插件商店」→ 安装 → 配置 → 启用
+```
+
+## 3. 目录与上传位置
+
+```text
+网站根目录/
+└── plugin/
+    ├── common/                 ← 公共代码（不是插件）
+    ├── epay/                   ← 支付插件
+    ├── turnstile/              ← 验证插件
+    ├── rainbow/                ← 第三方登录插件
+    ├── tpl_v2/                 ← 首页模板插件
+    └── myplug/                 ← 你的插件
+        ├── Plugin.php          ← 必需：元数据
+        ├── icon.svg            ← 建议：插件商店图标
+        └── ...                 ← 业务文件
+```
+
+- 通过 FTP / 宝塔文件管理器 / SSH 上传整个插件目录；
+- 目录名建议与 `code` 一致（小写字母、数字、下划线）；
+- 目录名与 `code` 可以不同，系统以 `Plugin.php` 返回的 `code` 为准，实际目录通过 `plugin_scan()[\'dir\']` 获取。
+
+## 4. Plugin.php 元数据
+
+```php
+<?php
+declare(strict_types=1);
+
+return [
+    \'code\'        => \'myplug\',          // 必需，全局唯一
+    \'name\'        => \'我的插件\',         // 插件商店显示名
+    \'cat\'         => \'pay\',             // captcha/login/pay/realname/template
+    \'description\' => \'插件功能说明\',
+    \'version\'     => \'1.0.0\',
+    \'author\'      => \'你的名字\',
+    \'core\'        => 0,                 // 1=核心内置，不可卸载
+    \'installable\' => 1,                 // 1=允许安装
+    \'status\'      => 2,                 // 默认状态：1启用 2已安装停用 3未安装
+    \'sort\'        => 50,                // 数值越小越靠前
+    \'config\'      => [                  // 可为空数组
+        [
+            \'key\'     => \'api_url\',
+            \'label\'   => \'接口地址\',
+            \'type\'    => \'text\',
+            \'hint\'    => \'服务商接口根地址\',
+            \'default\' => \'https://example.com\',
+        ],
+        [
+            \'key\'   => \'api_secret\',
+            \'label\' => \'接口密钥\',
+            \'type\'  => \'password\',      // 敏感项：不回填、留空保持不变
+            \'hint\'  => \'仅服务端使用\',
+        ],
+    ],
+];
+```
+
+### 4.1 字段说明
+
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `code` | 是 | 全局唯一标识，建议小写 |
+| `name` | 是 | 插件商店与列表显示名 |
+| `cat` | 是 | 分类，决定商店筛选与优先级逻辑 |
+| `description` | 否 | 插件说明 |
+| `version` | 否 | 插件版本号 |
+| `author` | 否 | 作者，含「官方」可显示官方角标 |
+| `core` | 否 | 1 表示核心插件，仅可停用不可卸载 |
+| `installable` | 否 | 1 表示可在商店安装；0 显示「待上架」 |
+| `status` | 否 | 无数据库记录时的默认状态 |
+| `sort` | 否 | 同分类排序，数值越小越靠前 |
+| `config` | 否 | 后台配置表单字段数组 |
+
+### 4.2 分类 `cat`
+
+| 值 | 用途 |
+| --- | --- |
+| `captcha` | 行为验证 / 人机验证 |
+| `login` | 第三方登录（OAuth） |
+| `pay` | 支付方式 |
+| `realname` | 实名认证服务商 |
+| `template` | 首页主题，详见《主题开发文档》 |
+
+## 5. 配置项
+
+### 5.1 字段类型
+
+| `type` | 表单控件 | 提交规则 |
+| --- | --- | --- |
+| `text` | 单行文本 | 原样保存 |
+| `password` | 密码框 | 留空表示不修改；非空才写入 |
+| `select` | 下拉框 | 需提供 `options` 数组，可用 `default` |
+| `switch` | 开关 | 提交 `1` / `0` |
+| `textarea` | 多行文本 | 原样保存 |
+
+### 5.2 读取与保存
+
+```php
+// 普通配置：同时会合并进全局 cfg()（键名建议加插件前缀，避免覆盖）
+$apiUrl = plugin_cfg_get(\'myplug\', \'api_url\', \'https://example.com\');
+$apiUrl = cfg(\'api_url\', \'https://example.com\');
+
+// 敏感配置：只从 sys_config 对应键读取，后台不回填
+$secret = plugin_cfg_get(\'myplug\', \'api_secret\', \'\');
+
+// 批量写入（后台保存时由系统调用，插件一般无需手动写）
+plugin_cfg_set(\'myplug\', [\'api_url\' => $url, \'api_secret\' => $secret]);
+```
+
+- 敏感项存储键为 `plugin_cfg_{code}_{key}`，写入 `sys_config`；
+- 系统默认不对敏感项做额外加密；如需加密存储，请自行 `sec_encrypt()` 后保存、读取时 `sec_decrypt()`；
+- 配置键名在不同插件间可能冲突，合并进 `cfg()` 时后写入者覆盖，因此务必使用带插件前缀的键名。
+
+## 6. 插件生命周期
+
+| 状态 | 含义 | 说明 |
+| --- | --- | --- |
+| `1` | 已启用 | `plugin_enabled($code)` 为 `true` |
+| `2` | 已安装 / 已停用 | 可配置、可启用，功能入口不生效 |
+| `3` | 未安装 | 仅 `installable = 1` 可安装 |
+
+- 安装：`status` 置 2，随后跳转配置页；
+- 启用：仅 `status = 2` 可启用；
+- 停用：仅 `status = 1` 可停用；
+- 卸载：`core = 1` 不可卸载，其余置 3；
+- 模板插件互斥：启用一个模板时自动停用其他已启用模板。
+
+## 7. 业务文件标准写法
+
+插件内的独立入口文件（如 `entry.php`、`pay.php`、`callback.php`）建议：
+
+```php
+<?php
+declare(strict_types=1);
+require dirname(__DIR__, 2) . \'/core/bootstrap.php\';   // plugin/xxx/ → 网站根目录
+require_once ROOT_PATH . \'/core/Security.php\';
+config();                                              // 未安装时自动进入安装引导
+
+if (!plugin_enabled(\'myplug\')) {
+    exit(\'插件未启用\');
+}
+```
+
+> `home.php` 由 `index.php` 直接 `require`，无需重复引入 `bootstrap.php`，详见主题文档。
+
+## 8. 常用框架 API
+
+| 函数 | 说明 |
+| --- | --- |
+| `e($str)` | HTML 转义 |
+| `db()` | PDO 实例（异常模式、`utf8mb4`） |
+| `cfg($key, $default)` | 读取全局配置（含普通插件配置） |
+| `set_cfg($key, $value, $remark)` | 写入全局配置 |
+| `plugin_enabled($code)` | 插件是否启用 |
+| `plugin_scan()` | 扫描全部插件元数据 |
+| `plugin_all()` | 列出插件（含运行状态与配置） |
+| `plugin_cfg_get($code, $key, $default)` | 读取插件配置 |
+| `plugin_cfg_set($code, array $kv)` | 批量写插件配置 |
+| `client_ip()` | 真实客户端 IP（支持 CF / X-Real-IP / X-Forwarded-For） |
+| `http_get($url, $timeout = 5)` | GET 请求，cURL 优先 |
+| `http_post($url, $body, $headers = [], $timeout = 10)` | POST 请求 |
+| `audit($module, $action, $actorType, $actorId, $detail)` | 写审计日志 |
+| `csrf_field()` / `csrf_check()` | 表单 CSRF |
+| `json_out($code, $msg, $data)` | 输出 JSON 并结束 |
+| `flash_set($type, $msg)` / `flash_take()` | 一次性提示（`ok` / `error`） |
+| `redirect($url)` | 302 跳转 |
+| `sec_rate_hit($channel, $ip, $threshold)` | 每分钟 IP 限流 |
+| `sec_verify_sign($params, $key)` | HMAC 签名校验 |
+| `sec_check_timestamp($timestamp, $window)` | 时间戳有效期校验 |
+| `sec_nonce_check($nonce, $ttl)` | nonce 一次性校验 |
+
+### 8.1 数据库建议
+
+- 插件表使用 `CREATE TABLE IF NOT EXISTS` 懒创建，表名加前缀（如 `myplug_log`）；
+- 所有查询使用参数化，禁止拼接 SQL；
+- 运行日志写入 `runtime/` 下的自有文件，不要写根目录或插件目录。
+
+## 9. 验证码插件约定
+
+验证码模式优先级：
+
+```text
+Turnstile 启用 → captcha_mode() = \'turnstile\'
+否则 极验启用  → captcha_mode() = \'geetest\'
+否则          → captcha_mode() = \'image\'
+```
+
+- 统一校验入口：`captcha_verify_scene($scene, $_POST)`，返回 `[bool $passed, string $msg]`；
+- 场景：`login`、`register`、`forgot` 等，可用 `captcha_scene_on($scene)` 判断开关；
+- 内置插件配置键：
+  - 极验：`geetest_captcha_id`、`geetest_captcha_key`（password）；
+  - Turnstile：`turnstile_site_key`、`turnstile_secret_key`（password）；
+  - 前台组件：`turnstile_script_html()`、`turnstile_widget_html($theme)`。
+
+开发新验证码插件：
+
+1. `cat` 设为 `captcha`；
+2. 服务端二次校验服务商返回的 token；
+3. 如需接入三端登录 / 注册 / 找回密码统一流程，在 `core/Captcha.php` 扩展 `captcha_mode()` 与 `captcha_verify_scene()`；
+4. 校验失败必须返回明确提示，不要抛出未捕获异常。
+
+## 10. 第三方登录（OAuth）插件约定
+
+参考实现：`plugin/rainbow/`。
+
+```text
+plugin/rainbow/
+├── Plugin.php     # cat = login，配置 appid/appkey/接口地址/登录方式/自动注册
+├── common.php     # 配置读取、类型表、绑定表懒创建
+├── entry.php      # 发起登录：服务端拿跳转地址 → 302 到第三方
+└── callback.php   # 回调：换取用户信息 → 登录 / 绑定 / 自动注册
+```
+
+要点：
+
+1. 回调地址固定为插件入口：`base_url() . \'plugin/rainbow/callback.php\'`，需填写到服务商后台；
+2. 绑定关系建议自建表（`CREATE TABLE IF NOT EXISTS`）；
+3. 登录成功：`session_regenerate_id(true)` → `$_SESSION[\'user_id\'] = $uid` → `redirect(\'../user/dashboard.php\')`；
+4. 已登录用户绑定：读取 `current_user()`，成功后跳转 `../user/profile.php`；
+5. 登录页按钮：在 `user/index.php` 中按插件返回的可用类型渲染；
+6. 回调必须校验 `state` / 来源，防止 CSRF 与账号劫持。
+
+## 11. 支付插件约定
+
+参考实现：`plugin/epay/`、`plugin/alipay/`、`plugin/wechat/`、`plugin/balance/`。
+
+1. `cat` 设为 `pay`，业务入口为 `pay.php`；
+2. 公共签名 / HTTP 逻辑可复用 `plugin/common/common.php`；
+3. 创建支付时写入订单支付渠道与交易号；
+4. 异步回调必须验签、校验金额与订单状态，成功后更新订单并返回平台要求的响应体；
+5. 回调需幂等，重复通知不得重复加款；
+6. 余额支付需在事务内扣减，失败整体回滚。
+
+## 12. 实名认证插件约定
+
+参考实现：`plugin/builtin/`。
+
+- `cat` 设为 `realname`；
+- 姓名 + 身份证号本地校验（GB11643 校验位），敏感字段用 `sec_encrypt()` 存储；
+- 审核结果写库并记录审计，前台只展示脱敏信息（`sec_mask_idcard()`）。
+
+## 13. 模板插件
+
+`cat = template` 的插件由首页 `index.php` 渲染，核心文件为 `home.php`。完整规范见《主题开发文档》。
+
+## 14. 安全规范（必须）
+
+1. 输出一律 `e()` 转义；富文本需白名单过滤；
+2. 所有 SQL 使用参数化；
+3. 所有写操作校验 CSRF；
+4. 密钥、Token 不得输出到前端或日志；
+5. 外部请求设置超时并处理失败，不能阻塞页面；
+6. 上传文件需校验类型与大小，禁止可执行脚本；
+7. 不在插件中读取或输出后台目录、数据库配置等敏感信息；
+8. 保留系统版权与「关于系统」入口。
+
+## 15. 调试与排错
+
+| 现象 | 排查 |
+| --- | --- |
+| 商店不显示插件 | `Plugin.php` 是否直接 `return` 数组、`code` 是否为空、目录是否在 `plugin/` 下 |
+| 插件不可安装 | `installable` 是否为 1、状态是否为 3 |
+| 配置保存不生效 | 是否已启用；键名是否被其他插件覆盖；是否读取了正确的 `plugin_cfg_get()` |
+| 密钥读取为空 | `password` 类型留空不会覆盖旧值；检查 `sys_config` 对应键 |
+| 页面 500 | 先执行 `php -l Plugin.php`，再查看 PHP 错误日志与 `runtime/` 日志 |
+
+## 16. 上架检查清单
+
+- [ ] `Plugin.php` 语法正确，`code` 全局唯一；
+- [ ] 目录已上传至 `网站根目录/plugin/插件目录/`；
+- [ ] 后台可见、可安装、可配置、可启用、可停用；
+- [ ] 敏感配置使用 `password` 类型；
+- [ ] 输入输出已转义，SQL 已参数化；
+- [ ] 外部请求有超时与失败处理；
+- [ ] 文档注明回调地址与配置方法；
+- [ ] 保留系统版权信息与「关于系统」入口。
+
+## 17. 版权
+
+本系统原作者为 **APE开发项目组-玄猿工坊**。二次开发请保留版权信息，感谢尊重开发者劳动成果。
+',
+        'theme' => '# ZeroAuth 主题开发文档（全新版）
+
+> 适用版本：ZeroAuth V2.0+（内核 2.0）　文档版本：2026.11
+> 作者：APE开发项目组-玄猿工坊　官方 QQ 群：1131254879
+> **发布主题请保留页脚版权信息。**
+
+本版为全新重写版：重点说明主题渲染上下文、资源路径、优先规则与移动端适配。
+
+---
+
+## 1. 主题是什么
+
+官网首页（域名授权公开查询页）由「主题插件」渲染。主题本质上是 `cat = \'template\'` 的普通插件，核心文件为 `home.php`。
+
+## 2. 上传位置
+
+```text
+网站根目录/
+└── plugin/
+    ├── default/                ← 默认模板
+    ├── tpl_v1/                 ← 营销模板
+    ├── tpl_v2/                 ← 云服务模板
+    ├── tpl_v3/                 ← 极夜暗黑模板
+    ├── tpl_v4/                 ← 渐变清新模板
+    ├── tpl_v5/                 ← 极简商务模板
+    ├── tpl_v6/                 ← 深色科技模板
+    ├── tpl_v7/                 ← 杂志卡片模板
+    ├── tpl_v8/                 ← 极简渐变模板
+    └── mytheme/                ← 你的主题
+        ├── Plugin.php          ← 必需，cat 必须为 template
+        ├── home.php            ← 必需，主题主文件
+        ├── home.css            ← 可选
+        ├── home.js             ← 可选
+        └── icon.svg            ← 建议
+```
+
+- 将整个主题目录上传到 `网站根目录/plugin/`；
+- 后台「主题商店」中安装并启用；
+- 访问站点根地址 `/` 即生效。
+
+## 3. 优先级与互斥规则
+
+1. `index.php` 扫描所有**启用中的** `template` 插件；
+2. 按 `Plugin.php` 的 `sort` 数值升序选择，**数值越小优先级越高**；
+3. 内置主题参考：`tpl_v2 = 8`、`tpl_v1 = 9`、`default = 10`、`tpl_v3 = 11`、`tpl_v4 = 12`、`tpl_v5 = 13`、`tpl_v6 = 14`、`tpl_v7 = 15`、`tpl_v8 = 16`；
+4. 在主题商店启用某个模板时，系统会自动停用其他已启用模板，避免冲突；
+5. 若没有可用模板，首页返回「站点维护中」提示。
+
+## 4. Plugin.php 元数据
+
+```php
+<?php
+declare(strict_types=1);
+
+return [
+    \'code\'        => \'mytheme\',
+    \'name\'        => \'我的主题\',
+    \'cat\'         => \'template\',       // 必须
+    \'description\' => \'主题说明\',
+    \'version\'     => \'1.0.0\',
+    \'author\'      => \'你的名字\',
+    \'core\'        => 0,
+    \'installable\' => 1,
+    \'status\'      => 2,               // 1启用 2已安装停用 3未安装
+    \'sort\'        => 5,               // 越小越优先
+    \'config\'      => [
+        [
+            \'key\'   => \'announce_on\',
+            \'label\' => \'显示顶部公告\',
+            \'type\'  => \'switch\',
+            \'hint\'  => \'开启后在页面顶部显示公告条\',
+        ],
+        [
+            \'key\'   => \'footer_text\',
+            \'label\' => \'页脚附加文字\',
+            \'type\'  => \'text\',
+            \'hint\'  => \'显示在版权信息旁，如备案号\',
+        ],
+    ],
+];
+```
+
+配置项类型支持 `text / password / select / switch / textarea`，主题内读取：
+
+```php
+$announceOn = plugin_cfg_get(\'mytheme\', \'announce_on\', \'0\') === \'1\';
+$footerText = plugin_cfg_get(\'mytheme\', \'footer_text\', \'\');
+```
+
+普通配置同时会合并进全局 `cfg()`，键名建议加主题前缀避免冲突。
+
+## 5. home.php 渲染上下文
+
+`index.php` 在 `require` 主题前已完成 DB 查询、限流与模板选择，以下变量 / 函数可直接使用：
+
+| 变量或函数 | 说明 |
+| --- | --- |
+| `$query_domain` | 用户通过 `?q=` 提交的查询域名（已 trim） |
+| `$result` | 查询结果：`[\'level\' => \'ok\'/\'warn\'/\'bad\', \'main\' => \'主文案\', \'sub\' => \'详情\']`，未查询时为 `null` |
+| `$tplCode` | 当前主题的 `code` |
+| `$tplDir` | 当前主题的实际目录名 |
+| `base_url()` | 站点根 URL（含协议与主机） |
+| `cfg(\'site_name\')` | 站点名称 |
+| `site_info($key)` | 站点信息（如 `site_info(\'keywords\')`） |
+| `site_logo_url(\'\')` | Logo 地址 |
+| `site_icon_url(\'\')` | favicon 地址 |
+| `site_meta_tags(\'\')` | favicon + SEO meta 标签 |
+| `site_contacts_html()` | 联系方式 HTML |
+| `site_icp_html()` | 备案号 HTML |
+| `e($str)` | HTML 转义 |
+| `plugin_cfg_get($code, $key, $default)` | 读取主题配置 |
+| `plugin_enabled($code)` | 判断插件是否启用 |
+
+> `home.php` 由根目录的 `index.php` 引入，相对路径以**站点根目录**为基准。
+> 引用主题资源请用 `<?php echo e(base_url() . \'plugin/\' . $tplDir . \'/home.css\'); ?>`，
+> 引用系统资源请用 `assets/...`，不要写 `../assets/...`。
+
+## 6. 最小可用主题示例
+
+```php
+<?php
+// plugin/mytheme/home.php
+declare(strict_types=1);
+$siteName = cfg(\'site_name\', \'ZeroAuth\');
+$assetVer = \'1.0.0\';
+?>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title><?php echo e($siteName); ?> - 授权查询</title>
+<?php echo site_meta_tags(\'\'); ?>
+<link rel="stylesheet" href="<?php echo e(base_url() . \'plugin/\' . $tplDir . \'/home.css?v=\' . $assetVer); ?>">
+</head>
+<body>
+<header class="my-header">
+    <img src="<?php echo e(site_logo_url(\'\')); ?>" alt="logo">
+    <span><?php echo e($siteName); ?></span>
+</header>
+
+<form class="my-query" method="get" action="./">
+    <input type="text" name="q" value="<?php echo e($query_domain); ?>"
+           placeholder="请输入域名，如 example.com" maxlength="255">
+    <button type="submit">查询授权</button>
+</form>
+
+<?php if ($result !== null): ?>
+<div class="my-result my-result-<?php echo e($result[\'level\']); ?>">
+    <h3><?php echo e($result[\'main\']); ?></h3>
+    <p><?php echo e($result[\'sub\']); ?></p>
+</div>
+<?php endif; ?>
+
+<footer class="my-footer">
+    <p>&copy; <?php echo date(\'Y\'); ?> <?php echo e($siteName); ?></p>
+    <?php echo site_contacts_html(); ?>
+    <?php echo site_icp_html(); ?>
+    <p>Powered by ZeroAuth · 原作者 APE开发项目组-玄猿工坊</p>
+</footer>
+</body>
+</html>
+```
+
+## 7. 查询结果与限流
+
+| `level` | 含义 | 建议配色 |
+| --- | --- | --- |
+| `ok` | 授权正常 | 绿色 |
+| `warn` | 已过期 / 次数用尽 / 域名格式错误 | 橙色 |
+| `bad` | 无记录 / 已封禁 / 查询失败 | 红色 |
+
+- 首页查询按 IP 限流 **30 次 / 分钟**，超限时 `$result[\'level\'] = \'bad\'`，`$query_domain` 会被置空；
+- 主题只需展示 `$result`，不要自行查询数据库或修改授权数据。
+
+## 8. 静态资源与缓存
+
+1. CSS / JS 建议与主题同目录，使用 `base_url() . \'plugin/\' . $tplDir . \'/...\'` 引入；
+2. 追加版本参数避免浏览器缓存，如 `?v=1.0.0`；
+3. 需要缓存文件时写入 `runtime/`，不要写主题目录或根目录；
+4. 图片建议使用 SVG 或 WebP，并压缩体积。
+
+## 9. 移动端适配建议
+
+- 必须包含 `viewport` meta；
+- 使用 Flex / Grid 布局，避免固定像素宽度；
+- 查询框在 ≤560px 时改为上下排列，按钮全宽；
+- 导航在窄屏折叠或简化，点击区域高度建议 ≥44px；
+- 结果卡片、页脚在窄屏单列展示，长文本 `word-break: break-word`；
+- 使用系统彩色图标风格时，可直接引用 `assets/svg/*.svg`。
+
+## 10. 安全规范
+
+1. 所有输出使用 `e()` 转义，富文本需白名单过滤；
+2. 不在 `home.php` 中写库或修改授权状态；
+3. 自定义 AJAX 接口应放在主题目录独立文件，并引入 `core/bootstrap.php` 做鉴权与限流；
+4. 不输出后台目录、数据库配置等敏感信息；
+5. 保留页脚系统版权与原作者署名。
+
+## 11. 上架检查清单
+
+- [ ] `Plugin.php` 的 `cat` 为 `template`，`code` 全局唯一；
+- [ ] `php -l Plugin.php`、`php -l home.php` 通过；
+- [ ] 目录已上传至 `网站根目录/plugin/主题目录/`；
+- [ ] 主题商店可安装、可配置、可启用；
+- [ ] `$result` 三种 `level` 均有样式；
+- [ ] PC 与移动端均无横向溢出；
+- [ ] 资源路径使用 `base_url()`，不存在 404；
+- [ ] 页脚保留版权署名。
+
+## 12. 版权
+
+本系统原作者为 **APE开发项目组-玄猿工坊**。二次开发请保留版权信息，感谢尊重开发者劳动成果。
+',
+        'changelog' => '# ZeroAuth V2.2.6 更新说明
+
+> 产品版本：2.2.6　内核版本：2.1.3　文档版本：2026.12
+> 原作者：APE开发项目组-玄猿工坊　二次开发：**MEMZ-LMXDG**　官方 QQ 群：1131254879
 > 开源地址：<https://github.com/lmxdg/zeroauth>
 > **二次开发请保留版权信息与「关于系统」入口。**
 
 ---
+
+## V2.2.6（2026-12-03）
+
+- **SDK 全面升级（内核 2.1.3）**：新增 `heartbeat` 心跳能力与机器码（deviceCode）绑定，新签名版本 `v3` 将机器码纳入签名原文，六语言 SDK 模板（PHP / Python / Java / Go / Node.js / C++）同步更新；服务端新增 `/api/license/heartbeat` 心跳接口（不绑定新设备、不消耗次数、不写验证日志），`verify` 与 `version/check` 兼容 v2/v3 双签名。
+- **套餐（商品）图标**：后台「套餐管理」新增/编辑套餐时支持上传图标（PNG/JPG/GIF/WebP，≤2MB），用户端与代理商端购买页展示套餐图标；`app_package` 新增 `icon` 字段（自动迁移 v27）。
+- **文档内嵌 PHP**：插件开发文档、主题开发文档、更新说明、部署要求统一内嵌至 `core/DevDocs.php`，移除独立 `docs/` 目录与根目录 Markdown 文档。
+- 官方 QQ 群更新为 **1131254879**。
 
 ## V2.2.5 更新记录（基于内核 2.1.2）
 
@@ -365,3 +903,51 @@
 ## 九、版权
 
 本系统原作者为 **APE开发项目组-玄猿工坊**。二次开发请保留「关于系统」页面、页脚署名与版权声明，感谢尊重开发者劳动成果。
+',
+        'deploy' => 'ZeroAuth 云鉴权 · 软件授权域名管理系统 V2.2.6（内核 V2.1.3）
+ 
+官方部署安装文档
+ 
+适配环境：
+PHP： 8.2 ~ 8.6（推荐 8.3）
+MySQL： 5.6 ~ 5.7
+无需运行目录
+无需伪静态
+
+作者：APE开发项目组-玄猿工坊
+作者QQ：3373808259
+官方交流群：1131254879
+声明：二开、商用、分发均需保留项目官方版权信息，禁止剥离、篡改底部版权！
+ 
+
+ 
+一、系统简介
+ 
+ZeroAuth V2.0 是一套 原生 PHP 开发、轻量高效、高安全 的软件授权、域名授权、设备授权管理系统。
+专为个人开发者、独立程序、桌面软件、APP、源码产品提供：
+ 
+- 软件卡密授权管理
+
+- 域名白名单授权
+
+- 设备机器码绑定授权
+
+- 在线验签、云端校验
+
+- 授权过期、拉黑、封禁、续期管理
+
+- 后台一键批量生成卡密
+
+- 防破解、防本地绕过、云端实时校验
+ 
+本系统无框架臃肿依赖，原生 PHP 开发，运行稳定、占用极低、适配所有主流虚拟主机 / 宝塔面板 / Linux 服务器。',
+    ];
+    return $docs[$key] ?? '';
+}
+
+/** 文档更新时间（随版本发布固定） */
+function dev_doc_updated_at(string $key): string
+{
+    $times = ['plugin' => '2026-12-03 20:00', 'theme' => '2026-12-03 20:00', 'changelog' => '2026-12-03 20:00', 'deploy' => '2026-12-03 20:00'];
+    return $times[$key] ?? '';
+}

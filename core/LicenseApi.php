@@ -9,12 +9,21 @@ function license_api_sign_v2(array $fields, string $secret): string
     return hash_hmac('sha256', "v2\n" . implode("\n", $fields), $secret);
 }
 
-function license_api_verify_sign(array $spec, string $secret, string $sign): bool
+// v3 签名：在 v2 基础上加入机器码 deviceCode，实现设备指纹强绑定
+function license_api_sign_v3(array $fields, string $secret): string
+{
+    return hash_hmac('sha256', "v3\n" . implode("\n", $fields), $secret);
+}
+
+function license_api_verify_sign(array $spec, string $secret, string $sign, string $version = 'v2'): bool
 {
     if ($sign === '') {
         return false;
     }
-    return hash_equals(license_api_sign_v2($spec, $secret), strtolower($sign));
+    $expect = $version === 'v3'
+        ? license_api_sign_v3($spec, $secret)
+        : license_api_sign_v2($spec, $secret);
+    return hash_equals($expect, strtolower($sign));
 }
 
 function license_api_sign_v1(string $appKey, string $target, int $timestamp, string $secret): string
@@ -253,7 +262,7 @@ function license_api_match_target(int $licenseId, int $targetType, string $domai
     return false;
 }
 
-function license_api_check_license(string $appKey, string $licenseKey, string $domain, string $serverIp, string $siteKey, string $siteName, string $ip, bool $v1Compat = false): array
+function license_api_check_license(string $appKey, string $licenseKey, string $domain, string $serverIp, string $siteKey, string $siteName, string $ip, bool $v1Compat = false, string $machineCode = ''): array
 {
     $fail = function (int $code, string $result, string $reason, string $msg, array $lic = [], array $app = []): array {
         return ['ok' => false, 'code' => $code, 'result' => $result, 'reason' => $reason, 'msg' => $msg, 'lic' => $lic, 'app' => $app];
@@ -296,8 +305,10 @@ function license_api_check_license(string $appKey, string $licenseKey, string $d
     }
 
     $maxDevices = (int)$lic['max_devices'];
+    // v3 协议携带机器码（deviceCode）作为设备指纹；旧协议沿用站点指纹 siteKey
+    $deviceCode = trim($machineCode) !== '' ? trim($machineCode) : $siteKey;
     $stmt = db()->prepare('SELECT `id`,`status` FROM `license_device` WHERE `license_id`=? AND `device_code`=? LIMIT 1');
-    $stmt->execute([(int)$lic['id'], $siteKey]);
+    $stmt->execute([(int)$lic['id'], $deviceCode]);
     $device = $stmt->fetch();
     if ($device) {
         if ((int)$device['status'] !== 1) {
@@ -318,7 +329,7 @@ function license_api_check_license(string $appKey, string $licenseKey, string $d
         }
         db()->prepare(
             'INSERT INTO `license_device` (`license_id`,`device_code`,`device_name`,`bind_ip`,`first_bind_time`,`last_verify_time`,`status`) VALUES (?,?,?,?,?,?,1)'
-        )->execute([(int)$lic['id'], $siteKey, mb_substr($siteName, 0, 120), $ip, $now, $now]);
+        )->execute([(int)$lic['id'], $deviceCode, mb_substr($siteName, 0, 120), $ip, $now, $now]);
     }
 
     if ((int)$lic['type'] === 2 && (int)$lic['total_count'] > 0) {
@@ -341,6 +352,72 @@ function license_api_expire_text(array $lic): string
         return '永久有效';
     }
     return date('Y-m-d H:i:s', $t);
+}
+
+// 心跳上报：校验授权有效性并刷新设备活性（last_verify_time / bind_ip）。
+// 与 verify 的区别：不绑定新设备、不消耗次数型授权的验证次数、不写入验证日志。
+function license_api_heartbeat(string $appKey, string $licenseKey, string $domain, string $serverIp, string $machineCode, string $ip): array
+{
+    $fail = function (int $code, string $reason, string $msg): array {
+        return ['ok' => false, 'code' => $code, 'reason' => $reason, 'msg' => $msg];
+    };
+
+    $stmt = db()->prepare('SELECT * FROM `app` WHERE `app_key`=? LIMIT 1');
+    $stmt->execute([$appKey]);
+    $app = $stmt->fetch();
+    if (!$app) {
+        return $fail(403, 'app_not_found', '应用不存在');
+    }
+    if ((int)$app['status'] !== 1) {
+        return $fail(403, 'app_disabled', '应用已停用');
+    }
+
+    $stmt = db()->prepare('SELECT * FROM `license` WHERE `card_no`=? AND `app_id`=? LIMIT 1');
+    $stmt->execute([$licenseKey, (int)$app['id']]);
+    $lic = $stmt->fetch();
+    if (!$lic) {
+        return $fail(403, 'license_not_found', '授权不存在');
+    }
+    if ((int)$lic['status'] === 2) {
+        return $fail(403, 'license_disabled', '授权已被封禁');
+    }
+
+    $now = time();
+    if ((int)$lic['type'] === 1) {
+        if ((int)$lic['start_time'] > $now) {
+            return $fail(403, 'not_started', '授权尚未生效');
+        }
+        if ((int)$lic['expire_time'] > 0 && (int)$lic['expire_time'] < $now) {
+            return $fail(403, 'expired', '授权已过期');
+        }
+    }
+
+    $targetType = (int)($lic['target_type'] ?? 0);
+    if ($targetType !== 4 && !license_api_match_target((int)$lic['id'], $targetType, $domain, $serverIp)) {
+        return $fail(403, 'target_mismatch', '授权目标不匹配（域名/IP 未授权）');
+    }
+
+    $deviceCode = trim($machineCode) !== '' ? trim($machineCode) : hash('sha256', $appKey . '|' . $licenseKey . '|' . ($domain !== '' ? $domain : $serverIp));
+    $stmt = db()->prepare('SELECT `id`,`status` FROM `license_device` WHERE `license_id`=? AND `device_code`=? LIMIT 1');
+    $stmt->execute([(int)$lic['id'], $deviceCode]);
+    $device = $stmt->fetch();
+    if (!$device) {
+        return $fail(403, 'device_not_bound', '设备未绑定，请先调用授权校验接口完成绑定');
+    }
+    if ((int)$device['status'] !== 1) {
+        return $fail(403, 'device_unbound', '设备已被解绑，请联系管理员重新绑定');
+    }
+
+    db()->prepare('UPDATE `license_device` SET `last_verify_time`=?,`bind_ip`=? WHERE `id`=?')
+        ->execute([$now, $ip, (int)$device['id']]);
+
+    return [
+        'ok' => true, 'code' => 200, 'reason' => '', 'msg' => 'heartbeat ok',
+        'lic' => $lic, 'app' => $app,
+        'expireAt' => license_api_expire_text($lic),
+        'expireTime' => (int)$lic['expire_time'],
+        'serverTime' => $now,
+    ];
 }
 
 function license_api_download_token(array $app, string $version, string $licenseKey, string $ip): string

@@ -8,12 +8,12 @@ define('ROOT_PATH', dirname(__DIR__));
 define('RUNTIME_PATH', ROOT_PATH . '/runtime');
 define('PRODUCT_NAME', 'ZeroAuth');
 define('PRODUCT_FULLNAME', 'ZeroAuth 云鉴权 软件授权 & 域名授权管理系统');
-define('PRODUCT_VERSION', '2.2.5');
-define('SYS_VERSION', '2.1.2');
+define('PRODUCT_VERSION', '2.2.6');
+define('SYS_VERSION', '2.1.3');
 define('PRODUCT_AUTHOR_ORIGINAL', 'APE开发项目组-玄猿工坊');
 define('PRODUCT_AUTHOR_DEV', 'MEMZ-LMXDG');
 define('PRODUCT_GITHUB', 'https://github.com/lmxdg/zeroauth');
-define('PRODUCT_QQ_GROUP', '882138945');
+define('PRODUCT_QQ_GROUP', '1131254879');
 
 // 合作伙伴（后台顶部广告位 / 关于系统页展示）
 define('PARTNER_NAME', '冥雾云');

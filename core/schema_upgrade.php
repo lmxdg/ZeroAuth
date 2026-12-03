@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // 增量字段补齐（版本化）：新增 / 修改字段后请递增版本号，确保已安装站点会重新执行一次
-const SCHEMA_COLUMNS_VERSION = 'v26';
+const SCHEMA_COLUMNS_VERSION = 'v27';
 
 function schema_upgrade_columns(): void
 {
@@ -20,6 +20,7 @@ function schema_upgrade_columns(): void
         'app_package' => [
             'auth_method' => "tinyint unsigned NOT NULL DEFAULT 0 COMMENT '授权方式 1单域名 2泛域名 3IP 4密钥 0=不限制'",
             'max_sites'   => "int unsigned NOT NULL DEFAULT 0 COMMENT '最大站点数 0=不限制'",
+            'icon'        => "varchar(255) NOT NULL DEFAULT '' COMMENT '套餐图标相对路径（uploads/package/ 下）'",
         ],
         'order' => [
             'package_id'    => "int unsigned NOT NULL DEFAULT 0 COMMENT '套餐ID（0=非套餐订单）'",

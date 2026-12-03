@@ -49,8 +49,19 @@ if (!$app) {
 }
 
 $v1Compat = false;
-if ($signVer === 'v2') {
-    if (!license_api_verify_sign([$appKey, $currentVersion, $licenseKey, $domain, $serverIp, (string)$timestamp], (string)$app['app_secret'], $sign)) {
+$deviceCode = trim((string)($b['deviceCode'] ?? ''));
+if (mb_strlen($deviceCode) > 128) {
+    $deviceCode = '';
+}
+if ($signVer === 'v3') {
+    if ($deviceCode === '') {
+        license_api_out(400, '缺少参数：deviceCode（v3 签名必须携带机器码）', ['result' => 'fail', 'reason' => 'missing_device_code']);
+    }
+    if (!license_api_verify_sign([$appKey, $currentVersion, $licenseKey, $domain, $serverIp, $deviceCode, (string)$timestamp], (string)$app['app_secret'], $sign, 'v3')) {
+        license_api_out(401, '签名校验失败', ['result' => 'fail', 'reason' => 'sign_error']);
+    }
+} elseif ($signVer === 'v2') {
+    if (!license_api_verify_sign([$appKey, $currentVersion, $licenseKey, $domain, $serverIp, (string)$timestamp], (string)$app['app_secret'], $sign, 'v2')) {
         license_api_out(401, '签名校验失败', ['result' => 'fail', 'reason' => 'sign_error']);
     }
 } elseif ($signVer === 'v1') {
@@ -60,7 +71,7 @@ if ($signVer === 'v2') {
     }
     $v1Compat = true;
 } else {
-    license_api_out(400, '不支持的 signVersion，新接入请使用 v2', ['result' => 'fail', 'reason' => 'sign_version_invalid']);
+    license_api_out(400, '不支持的 signVersion，新接入请使用 v3（机器码绑定）或 v2', ['result' => 'fail', 'reason' => 'sign_version_invalid']);
 }
 
 if ($licenseKey === '') {
@@ -78,7 +89,7 @@ if ($blHit) {
 }
 
 $siteKey = license_api_site_key($appKey, $licenseKey, $domain, $serverIp);
-$check   = license_api_check_license($appKey, $licenseKey, $domain, $serverIp, $siteKey, $domain !== '' ? $domain : $serverIp, $ip, $v1Compat);
+$check   = license_api_check_license($appKey, $licenseKey, $domain, $serverIp, $siteKey, $domain !== '' ? $domain : $serverIp, $ip, $v1Compat, $deviceCode);
 
 license_api_vlog(
     (int)($check['lic']['id'] ?? 0), (int)($check['app']['id'] ?? $app['id']), $licenseKey, $domain, $siteKey,

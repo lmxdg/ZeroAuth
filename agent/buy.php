@@ -505,6 +505,7 @@ foreach ($authTypes as $k => $t) {
                      data-name="<?php echo e((string)$p['name']); ?>" data-dur="<?php echo e($pkgDur($p)); ?>"
                      data-sites="<?php echo (int)($p['max_sites'] ?? 0); ?>" data-price="<?php echo e(number_format($aPrice, 2, '.', '')); ?>" data-sale="<?php echo e(number_format($pPrice, 2, '.', '')); ?>">
                     <span class="sel-badge"><?php echo $icoCheck; ?></span>
+                    <?php if (!empty($p['icon'])): ?><img class="pkg-icon" src="../<?php echo e((string)$p['icon']); ?>" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;margin-bottom:8px"><?php endif; ?>
                     <div class="pkg-name"><?php echo e((string)$p['name']); ?></div>
                     <div class="pkg-price">¥<?php echo e(number_format($aPrice, 2)); ?><span class="price-sale">¥<?php echo e(number_format($pPrice, 2)); ?></span></div>
                     <div class="pkg-dur"><?php echo e($pkgDur($p)); ?></div>

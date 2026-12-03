@@ -32,6 +32,33 @@ if (is_post()) {
         $remark       = trim((string)($_POST['remark'] ?? ''));
 
         try {
+            // 套餐图标上传（可选）：PNG/JPG/GIF/WebP，≤2MB，保存到 uploads/package/
+            $iconPath = null;
+            if (!empty($_FILES['icon']['name']) && is_array($_FILES['icon'])) {
+                $file = $_FILES['icon'];
+                if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                    throw new RuntimeException('图标上传失败（错误码 ' . (int)$file['error'] . '）。');
+                }
+                if ((int)$file['size'] > 2 * 1024 * 1024) {
+                    throw new RuntimeException('图标文件不能超过 2MB。');
+                }
+                $mimes  = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+                $finfo  = new finfo(FILEINFO_MIME_TYPE);
+                $mime   = (string)$finfo->file((string)$file['tmp_name']);
+                if (!isset($mimes[$mime])) {
+                    throw new RuntimeException('图标仅支持 PNG / JPG / GIF / WebP 格式。');
+                }
+                $dir = ROOT_PATH . '/uploads/package';
+                if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+                    throw new RuntimeException('图标目录创建失败，请检查 uploads/ 目录写权限。');
+                }
+                $name = 'pkg_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $mimes[$mime];
+                if (!@move_uploaded_file((string)$file['tmp_name'], $dir . '/' . $name)) {
+                    throw new RuntimeException('图标保存失败，请检查目录写权限。');
+                }
+                $iconPath = 'uploads/package/' . $name;
+            }
+
             $stmt = db()->prepare('SELECT `id`,`name`,`auth_methods` FROM `app` WHERE `id`=?');
             $stmt->execute([$appId]);
             $app = $stmt->fetch();
@@ -62,14 +89,30 @@ if (is_post()) {
             }
 
             $licenseType = $durationDays > 0 ? 1 : 3;
+            if ($iconPath !== null) {
+                // 更换图标时删除旧图标文件
+                if ($idPost > 0) {
+                    $stmt = db()->prepare('SELECT `icon` FROM `app_package` WHERE `id`=?');
+                    $stmt->execute([$idPost]);
+                    $oldIcon = (string)$stmt->fetchColumn();
+                    if ($oldIcon !== '' && str_starts_with($oldIcon, 'uploads/package/') && strpos($oldIcon, '..') === false && is_file(ROOT_PATH . '/' . $oldIcon)) {
+                        @unlink(ROOT_PATH . '/' . $oldIcon);
+                    }
+                }
+            }
             if ($idPost > 0) {
-                $stmt = db()->prepare('UPDATE `app_package` SET `app_id`=?,`name`=?,`license_type`=?,`auth_method`=?,`duration_days`=?,`total_count`=0,`max_sites`=?,`price`=?,`sort`=?,`status`=?,`remark`=? WHERE `id`=?');
-                $stmt->execute([$appId, $name, $licenseType, $authMethod, $durationDays, $maxSites, number_format($price, 2, '.', ''), $sort, $status, $remark, $idPost]);
+                if ($iconPath !== null) {
+                    $stmt = db()->prepare('UPDATE `app_package` SET `app_id`=?,`name`=?,`license_type`=?,`auth_method`=?,`duration_days`=?,`total_count`=0,`max_sites`=?,`price`=?,`sort`=?,`status`=?,`remark`=?,`icon`=? WHERE `id`=?');
+                    $stmt->execute([$appId, $name, $licenseType, $authMethod, $durationDays, $maxSites, number_format($price, 2, '.', ''), $sort, $status, $remark, $iconPath, $idPost]);
+                } else {
+                    $stmt = db()->prepare('UPDATE `app_package` SET `app_id`=?,`name`=?,`license_type`=?,`auth_method`=?,`duration_days`=?,`total_count`=0,`max_sites`=?,`price`=?,`sort`=?,`status`=?,`remark`=? WHERE `id`=?');
+                    $stmt->execute([$appId, $name, $licenseType, $authMethod, $durationDays, $maxSites, number_format($price, 2, '.', ''), $sort, $status, $remark, $idPost]);
+                }
                 audit('package', 'update', 1, (int)$admin['id'], '套餐ID：' . $idPost . ' 名称：' . $name . ' 应用ID：' . $appId);
                 flash_set('ok', '套餐已保存。');
             } else {
-                $stmt = db()->prepare('INSERT INTO `app_package` (`app_id`,`name`,`license_type`,`auth_method`,`duration_days`,`total_count`,`max_sites`,`price`,`original_price`,`sort`,`status`,`remark`,`created_at`) VALUES (?,?,?,?,?,?,?,?,"0.00",?,?,?,?)');
-                $stmt->execute([$appId, $name, $licenseType, $authMethod, $durationDays, 0, $maxSites, number_format($price, 2, '.', ''), $sort, $status, $remark, time()]);
+                $stmt = db()->prepare('INSERT INTO `app_package` (`app_id`,`name`,`license_type`,`auth_method`,`duration_days`,`total_count`,`max_sites`,`price`,`original_price`,`sort`,`status`,`remark`,`icon`,`created_at`) VALUES (?,?,?,?,?,?,?,?,"0.00",?,?,?,?,?)');
+                $stmt->execute([$appId, $name, $licenseType, $authMethod, $durationDays, 0, $maxSites, number_format($price, 2, '.', ''), $sort, $status, $remark, (string)$iconPath, time()]);
                 audit('package', 'create', 1, (int)$admin['id'], '套餐：' . $name . ' 应用ID：' . $appId);
                 flash_set('ok', '套餐「' . $name . '」已创建。');
             }
@@ -95,6 +138,12 @@ if (is_post()) {
         $stmt->execute([$idPost]);
         $name = (string)$stmt->fetchColumn();
         if ($name !== '') {
+            $stmt = db()->prepare('SELECT `icon` FROM `app_package` WHERE `id`=?');
+            $stmt->execute([$idPost]);
+            $oldIcon = (string)$stmt->fetchColumn();
+            if ($oldIcon !== '' && str_starts_with($oldIcon, 'uploads/package/') && strpos($oldIcon, '..') === false && is_file(ROOT_PATH . '/' . $oldIcon)) {
+                @unlink(ROOT_PATH . '/' . $oldIcon);
+            }
             db()->prepare('DELETE FROM `app_package` WHERE `id`=?')->execute([$idPost]);
             audit('package', 'delete', 1, (int)$admin['id'], '套餐ID：' . $idPost . ' 名称：' . $name);
             flash_set('ok', '套餐「' . $name . '」已删除。');
@@ -143,13 +192,14 @@ if ($error !== ''): ?>
     <?php else: ?>
     <div class="table-wrap">
         <table class="tb">
-            <thead><tr><th>ID</th><th>应用</th><th>套餐名</th><th>授权方式</th><th>授权天数</th><th>最大站点数</th><th>售价</th><th>排序</th><th style="width:70px">状态</th><th style="width:190px">操作</th></tr></thead>
+            <thead><tr><th>ID</th><th>图标</th><th>应用</th><th>套餐名</th><th>授权方式</th><th>授权天数</th><th>最大站点数</th><th>售价</th><th>排序</th><th style="width:70px">状态</th><th style="width:190px">操作</th></tr></thead>
             <tbody>
             <?php foreach ($rows as $row):
                 $days = (int)$row['duration_days'];
             ?>
             <tr>
                 <td class="cell-code"><?php echo (int)$row['id']; ?></td>
+                <td><?php if (!empty($row['icon'])): ?><img src="../<?php echo e((string)$row['icon']); ?>" alt="" style="width:32px;height:32px;border-radius:6px;object-fit:cover"><?php else: ?><span class="cell-sub">—</span><?php endif; ?></td>
                 <td><?php echo $row['app_name'] !== null ? e($row['app_name']) : '<span class="cell-sub">应用已删除</span>'; ?></td>
                 <td class="cell-main"><?php echo e($row['name']); ?></td>
                 <td class="cell-sub"><?php echo (int)$row['auth_method'] > 0 ? ($methodNames[(int)$row['auth_method']] ?? '未知') : '不限制'; ?></td>
@@ -169,7 +219,8 @@ if ($error !== ''): ?>
                         data-sites="<?php echo (int)$row['max_sites']; ?>"
                         data-sort="<?php echo (int)$row['sort']; ?>"
                         data-status="<?php echo (int)$row['status']; ?>"
-                        data-remark="<?php echo e($row['remark']); ?>">编辑</button>
+                        data-remark="<?php echo e($row['remark']); ?>"
+                        data-icon="<?php echo e((string)($row['icon'] ?? '')); ?>">编辑</button>
                     <form method="post" style="display:inline">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="action" value="toggle">
@@ -198,7 +249,7 @@ if ($error !== ''): ?>
             <span class="t" id="pkgModalTitle">新增套餐</span>
             <button type="button" class="modal-x" id="pkgModalClose" aria-label="关闭">&times;</button>
         </div>
-        <form method="post" class="form" style="max-width:none" id="pkgForm">
+        <form method="post" class="form" style="max-width:none" id="pkgForm" enctype="multipart/form-data">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="action" value="save">
             <input type="hidden" name="id" value="0" id="pkgId">
@@ -225,6 +276,13 @@ if ($error !== ''): ?>
                 <div class="form-ctrl">
                     <select class="form-input" name="auth_method" id="pkgAuthMethod"></select>
                     <div class="form-hint" id="pkgAuthHint"></div>
+                </div>
+            </div>
+            <div class="form-h">
+                <label class="form-label">套餐图标</label>
+                <div class="form-ctrl">
+                    <input class="form-input" type="file" name="icon" id="pkgIcon" accept="image/png,image/jpeg,image/gif,image/webp">
+                    <div class="form-hint" id="pkgIconHint">可选。PNG / JPG / GIF / WebP，不超过 2MB；仅新增或编辑并上传时更新。</div>
                 </div>
             </div>
             <div class="form-h">
@@ -331,6 +389,8 @@ if ($error !== ''): ?>
     var statusInput = document.getElementById('pkgStatus');
     var remarkInput = document.getElementById('pkgRemark');
     var quickBox = document.getElementById('pkgQuick');
+    var iconInput = document.getElementById('pkgIcon');
+    var iconHint = document.getElementById('pkgIconHint');
 
     var methodNames = { 1: '单域名授权', 2: '泛域名授权', 3: 'IP授权', 4: '密钥授权' };
     var close = function () { modal.classList.remove('show'); };
@@ -381,6 +441,8 @@ if ($error !== ''): ?>
         statusInput.checked = true;
         remarkInput.value = '';
         rebuildAuth(0);
+        if (iconInput) iconInput.value = '';
+        if (iconHint) iconHint.textContent = '可选。PNG / JPG / GIF / WebP，不超过 2MB；仅新增或编辑并上传时更新。';
         syncQuick();
         modal.classList.add('show');
         nameInput.focus();
@@ -399,6 +461,13 @@ if ($error !== ''): ?>
         sortInput.value = btn.getAttribute('data-sort') || '0';
         statusInput.checked = btn.getAttribute('data-status') === '1';
         remarkInput.value = btn.getAttribute('data-remark') || '';
+        if (iconInput) iconInput.value = '';
+        if (iconHint) {
+            var curIcon = btn.getAttribute('data-icon') || '';
+            iconHint.textContent = curIcon
+                ? '当前图标：' + curIcon.split('/').pop() + '（重新选择文件可更换）'
+                : '未设置图标。PNG / JPG / GIF / WebP，不超过 2MB。';
+        }
         syncQuick();
         modal.classList.add('show');
         nameInput.focus();
