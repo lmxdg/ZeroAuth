@@ -67,29 +67,6 @@ admin_header('关于系统', 'about', $admin);
 </section>
 
 <section class="card" style="max-width:860px">
-    <div class="card-title">合作伙伴</div>
-    <style>
-    .partner-card{display:flex;align-items:center;gap:16px;padding:16px 18px;border:1px solid var(--border,#E5E6EB);border-radius:10px;background:var(--bg-page,#F7F8FA);text-decoration:none;transition:border-color .18s,background .18s,transform .18s}
-    .partner-card:hover{border-color:var(--primary,#006EFF);background:var(--bg-card,#FFFFFF);transform:translateY(-1px);text-decoration:none}
-    .partner-logo{height:48px;width:auto;flex:none;display:block}
-    .partner-info{flex:1;min-width:0}
-    .partner-name{font-size:15px;font-weight:700;line-height:22px;color:var(--text-main,#1D2129)}
-    .partner-desc{font-size:12.5px;line-height:19px;color:var(--text-third,#86909C);margin-top:2px}
-    .partner-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:600;color:var(--primary,#006EFF);background:var(--primary-bg,#ECF2FF)}
-    .partner-card:hover .partner-btn{background:var(--primary,#006EFF);color:#FFFFFF}
-    @media(max-width:768px){.partner-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 12px;padding:14px}.partner-logo{height:38px}.partner-desc{font-size:12px;line-height:18px}.partner-btn{grid-column:1 / -1;width:100%;height:32px;font-size:12.5px;padding:0 12px}}
-    </style>
-    <a class="partner-card" href="<?php echo e(PARTNER_URL); ?>" target="_blank" rel="noopener noreferrer sponsored" title="<?php echo e(PARTNER_NAME . ' · ' . PARTNER_SLOGAN); ?>">
-        <img class="partner-logo" src="../assets/img/ad/mw-logo.png" alt="<?php echo e(PARTNER_NAME); ?>">
-        <div class="partner-info">
-            <div class="partner-name"><?php echo e(PARTNER_NAME); ?></div>
-            <div class="partner-desc"><?php echo e(PARTNER_SLOGAN); ?> · 助力您的上云之旅</div>
-        </div>
-        <span class="partner-btn">前往官网 →</span>
-    </a>
-</section>
-
-<section class="card" style="max-width:860px">
     <div class="card-title">运行环境</div>
     <table class="tb">
         <tbody>

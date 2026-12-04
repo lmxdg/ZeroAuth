@@ -6,9 +6,9 @@
 
 **轻量 · 高安全 · 开箱即用的软件授权 & 域名授权管理系统**
 
-`V2.2.7` · 内核 `V2.1.4` · 原生 PHP · 零框架依赖
+`V2.2.8` · 内核 `V2.1.5` · 原生 PHP · 零框架依赖
 
-[![Version](https://img.shields.io/badge/version-2.2.7-blue)](https://github.com/lmxdg/ZeroAuth/releases)
+[![Version](https://img.shields.io/badge/version-2.2.8-blue)](https://github.com/lmxdg/ZeroAuth/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![PHP](https://img.shields.io/badge/PHP-8.2%20--%208.6-777BB4?logo=php&logoColor=white)](https://www.php.net/)
 [![MySQL](https://img.shields.io/badge/MySQL-5.6%20--%205.7-4479A1?logo=mysql&logoColor=white)](https://www.mysql.com/)
@@ -145,6 +145,13 @@ ZeroAuth/
 ```
 
 ## 更新日志
+
+### V2.2.8（2026-12-03）· 内核 V2.1.5
+
+1. **移除全部广告位（重点）**
+   - 移除后台顶部合作伙伴推广横幅与「关于系统」页合作伙伴卡片，清理相关配置常量与内置图片素材；
+2. **版本更新模块加密分发**
+   - `core/UpdateCheck.php` 源码逻辑（Release 拉取、仓库地址、镜像下载源、安装包来源）改为加密压缩分发，运行时解密加载，函数签名不变。
 
 ### V2.2.7（2026-12-03）· 内核 V2.1.4
 
