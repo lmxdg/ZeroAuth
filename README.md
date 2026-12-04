@@ -6,9 +6,9 @@
 
 **轻量 · 高安全 · 开箱即用的软件授权 & 域名授权管理系统**
 
-`V2.2.6` · 内核 `V2.1.3` · 原生 PHP · 零框架依赖
+`V2.2.7` · 内核 `V2.1.4` · 原生 PHP · 零框架依赖
 
-[![Version](https://img.shields.io/badge/version-2.2.6-blue)](https://github.com/lmxdg/ZeroAuth/releases)
+[![Version](https://img.shields.io/badge/version-2.2.7-blue)](https://github.com/lmxdg/ZeroAuth/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![PHP](https://img.shields.io/badge/PHP-8.2%20--%208.6-777BB4?logo=php&logoColor=white)](https://www.php.net/)
 [![MySQL](https://img.shields.io/badge/MySQL-5.6%20--%205.7-4479A1?logo=mysql&logoColor=white)](https://www.mysql.com/)
@@ -145,6 +145,13 @@ ZeroAuth/
 ```
 
 ## 更新日志
+
+### V2.2.7（2026-12-03）· 内核 V2.1.4
+
+1. **修复密钥授权被 API 强制要求域名的问题（重点）**
+   - `/api/auth.php`：密钥授权卡密不再强制校验域名，未传域名也可正常授权；
+   - `/api/get_secret.php`：应用下存在密钥授权卡密时跳过域名绑定校验，纯密钥场景 SDK 密钥下发恢复正常；
+   - `/api/license/verify`、`/api/license/heartbeat`、`/api/app/version/check` 复核确认 `target_type=4` 无域名 / 无 IP 可正常通过校验。
 
 ### V2.2.6（2026-12-03）· 内核 V2.1.3
 

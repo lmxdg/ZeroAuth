@@ -76,8 +76,13 @@ $stmt = db()->prepare(
 );
 $stmt->execute([(int)$app['id'], $domain]);
 if (!$stmt->fetch()) {
-    audit('secret', 'domain_denied', 4, 0, 'AppID：' . $p['app_id'] . ' 域名：' . $domain);
-    json_out(403, '域名未授权');
+    // 密钥授权（target_type=4）不绑定域名：应用下存在纯密钥卡密时跳过域名校验
+    $stmt = db()->prepare('SELECT COUNT(*) FROM `license` WHERE `app_id`=? AND `status`=1 AND `target_type`=4');
+    $stmt->execute([(int)$app['id']]);
+    if ((int)$stmt->fetchColumn() === 0) {
+        audit('secret', 'domain_denied', 4, 0, 'AppID：' . $p['app_id'] . ' 域名：' . $domain);
+        json_out(403, '域名未授权');
+    }
 }
 
 $stmt = db()->prepare(

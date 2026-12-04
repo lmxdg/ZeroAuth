@@ -119,14 +119,17 @@ if ($type === 1) {
 }
 
 $domain = sec_normalize_domain($p['domain']);
-if ($domain === '') {
-    $failOut(403, '域名参数无效', $lic, $p);
-}
-$stmt = db()->prepare('SELECT `id`,`is_https` FROM `license_domain` WHERE `license_id`=? AND `domain`=? AND `status`=1 LIMIT 1');
-$stmt->execute([(int)$lic['id'], $domain]);
-if (!$stmt->fetch()) {
-    audit('auth', 'domain_denied', 4, 0, '卡密：' . $p['card_no'] . ' 域名：' . $domain);
-    $failOut(403, '域名未授权', $lic, $p, $domain);
+if ((int)($lic['target_type'] ?? 0) !== 4) {
+    // 非密钥授权才要求域名绑定；密钥授权（target_type=4）不绑定域名
+    if ($domain === '') {
+        $failOut(403, '域名参数无效', $lic, $p);
+    }
+    $stmt = db()->prepare('SELECT `id`,`is_https` FROM `license_domain` WHERE `license_id`=? AND `domain`=? AND `status`=1 LIMIT 1');
+    $stmt->execute([(int)$lic['id'], $domain]);
+    if (!$stmt->fetch()) {
+        audit('auth', 'domain_denied', 4, 0, '卡密：' . $p['card_no'] . ' 域名：' . $domain);
+        $failOut(403, '域名未授权', $lic, $p, $domain);
+    }
 }
 
 $deviceCode = $p['device_code'];
